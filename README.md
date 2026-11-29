@@ -4,46 +4,29 @@ Collaborative web application for managing a literature review with three author
 
 The current project is the **C. elegans review**.
 
+**Production:** [review-workspace.vercel.app](https://review-workspace.vercel.app)
+
 ## Overview
 
-Review Workspace is a Flutter Web application designed to support a three-author literature review workflow.
+Review Workspace is a Flutter Web application supporting a three-author systematic literature review workflow. The application is deployed to production; final production verification is ongoing.
 
-The intended screening model is:
-
-- Each article is independently screened by two authors.
-- Disagreements are discussed by the original reviewers.
-- A third author can arbitrate when consensus cannot be reached.
-- Screening progress and reviewer activity are tracked centrally.
-- Screening data can be imported from CSV exports from external screening platforms.
-
-The application is currently in active development.
+- Each article is independently screened by two assigned reviewers.
+- Screening decisions remain blinded to other reviewers until both assigned reviewers have voted, including when a reviewer is a project administrator.
+- Disagreements can be discussed by the original reviewers.
+- Either reviewer can resolve a conflict by changing their decision to match the other reviewer. No second confirmation is required.
+- A third reviewer can arbitrate when disagreement remains.
+- Decisions can be revised, with automatic reassessment of conflicts and arbitration requests.
+- Screening progress, reviewer activity and decision history are tracked centrally.
+- Bibliographic records can be imported from CSV files.
 
 ## Technology
 
-### Frontend
-
-- Flutter Web
-- Dart
-- Material 3
-
-### Backend
-
-- Supabase
-- PostgreSQL
-- Supabase Auth
-- Supabase Edge Functions
-- Supabase Storage
-
-### Hosting
-
-- Vercel
-
-### Development and version control
-
-- Android Studio
-- GitHub
-- Supabase CLI
-- Vercel CLI
+| Layer | Technology |
+| --- | --- |
+| Frontend | Flutter Web, Dart, Material 3 |
+| Backend | Supabase, PostgreSQL, Supabase Auth, Edge Functions, Storage |
+| Hosting | Vercel |
+| Development | Android Studio, Git, GitHub, Supabase CLI, Vercel CLI, Docker |
 
 ## Architecture
 
@@ -51,329 +34,268 @@ The application is currently in active development.
 Browser
    |
    v
-Flutter Web
+Flutter Web (Vercel)
    |
-   +--------------------+
-   |                    |
-   v                    v
-Supabase Auth      Supabase API
-                        |
-                        v
-                   PostgreSQL
-                        |
-          +-------------+-------------+
-          |             |             |
-       Projects      Articles     Screening
-                                   decisions
-                        |
-                        v
-                  Edge Functions
-                        |
-                        v
-             Private Supabase Storage
+   +-------------------+----------------------+
+   |                   |                      |
+Supabase Auth     Supabase API          Edge Functions
+                       |                      |
+                  PostgreSQL                  |
+                  RLS and RPCs                |
+                       |                      |
+                       +----------------------+
+                                              |
+                                    Private Supabase Storage
 ```
 
-The Flutter application is responsible for the user interface.
-
-Supabase provides authentication, database access, Row Level Security, Edge Functions, and private backup storage.
-
-Vercel hosts the compiled Flutter Web application.
+Flutter provides the responsive user interface. Supabase provides authentication, database access, server-side authorization, transactional database functions and protected backup storage. Vercel hosts the compiled frontend.
 
 ## Database model
 
-The current application data model includes:
+| Table | Purpose |
+| --- | --- |
+| `projects` | Review projects |
+| `project_members` | Project membership and roles |
+| `articles` | Bibliographic records and abstracts |
+| `article_assignments` | Reviewer assignments |
+| `screening_decisions` | Current screening decisions |
+| `screening_decision_history` | Initial decisions and subsequent changes |
+| `conflict_messages` | Reviewer discussion |
+| `conflict_resolutions` | Current conflict resolution outcomes |
+| `conflict_resolution_history` | Superseded resolutions and arbitration history |
+| `arbitration_requests` | Third-reviewer arbitration assignments |
+| `conflict_proposals` | Legacy consensus proposal records |
+| `model_characterizations` | Model characterization data |
 
-- `projects`
-- `project_members`
-- `articles`
-- `article_assignments`
-- `screening_decisions`
-- `conflict_messages`
-- `conflict_resolutions`
+Initial independent screening decisions are recoverable from the audit history. Current screening decisions and formal resolution outcomes are tracked separately so that subsequent agreement does not overwrite the initial screening record.
 
-Original screening decisions are kept separately from final consensus or arbitration decisions.
+## Review workflow
 
-This allows us to preserve the screening audit trail and calculate reviewer agreement independently from conflict resolution.
+### Article import and assignment
 
-## User roles
+Administrators can import bibliographic CSV files, preview and map columns, and generate reviewer assignments. Assignment generation provides a preview before confirmation and distributes two reviewers per article with balanced workloads. Assignment permissions are enforced by the database.
 
-The current C. elegans review uses project-scoped roles.
+The Articles page supports search by title, article ID or DOI and pagination with 10, 20, 50 or all articles (20 by default). Pagination is currently client-side.
 
-### Administrator
+### Independent screening
 
-The project administrator has additional administrative functionality, including backup management.
+Reviewers screen assigned articles using Include or Do not include. Decisions are blinded until both assigned reviewers have voted. Reviewers can access and revise their own decisions through My history, which displays server-generated screening and revision timestamps in local time, newest first.
 
-The current administrator is the first project member.
+### Conflict discussion and resolution
 
-The administrator role is scoped to the C. elegans review project rather than being a global application-wide superuser.
+When two screening decisions differ, a conflict is created. The original reviewers can discuss the article. Either reviewer can change their decision to match the other, immediately resolving the conflict by discussion. Resolved conflicts leave the active conflict list and remain accessible in the resolved view.
 
-### Reviewer
+### Arbitration
 
-Reviewers can use the normal review workspace and screening functionality but do not have project administration privileges.
+If disagreement remains, either original reviewer can request arbitration by the third reviewer. The designated arbitrator can inspect the original decisions and discussion and submit a final Include or Exclude outcome with a mandatory written rationale.
 
-Administrative authorization is enforced by the backend and database policies. Hiding administrative navigation items in Flutter is not considered a security mechanism.
+### Decision revisions
 
-## Authentication
+Reviewers may revise decisions after resolution. The database reassesses the article, reopens conflicts when appropriate, cancels pending arbitration when agreement is reached, and archives superseded resolutions. Repeating an unchanged decision does not invalidate a resolution.
 
-Users authenticate through Supabase Auth.
+## User roles and authentication
 
-Public registration is disabled. Access is limited to invited project members.
+Roles are project-scoped. The administrator can manage assignments and create protected backups while also participating as a reviewer. Administrative privileges do not confer global database access or bypass screening blinding.
 
-The application checks project membership before exposing project data.
+Reviewers can screen assigned articles, participate in authorized discussions and perform designated arbitration. Administrative authorization is enforced by backend functions and database policies, not merely by hiding UI controls.
 
-## Backup architecture
+Users authenticate through Supabase Auth. Public registration is disabled; access is intended for invited project members. Project membership controls access to review data.
 
-The application includes a project-scoped backup mechanism implemented with a Supabase Edge Function.
+## Protected backups
 
-The backup is intentionally limited to review application data.
+The `create-review-backup` Edge Function generates project-scoped JSON backups in **format version 6**. It verifies administrator membership before using privileged server-side credentials.
 
-It does not attempt to export Supabase platform data such as:
+Backups include all 12 application tables listed above, including screening decision history, arbitration requests and superseded conflict resolutions.
 
-- Supabase Auth
-- unrelated projects
-- system tables
+Administrators can create backups at any stage of screening. Because backups contain unblinded decisions, the application does not return a readable download URL. Files are stored in the private `review-backups` bucket and must be retrieved by a privileged operator through Supabase Studio or another authorized administrative mechanism.
 
-The backup function verifies that the requesting user is an administrator for the requested project before generating a backup.
+A restrictive Storage policy denies access to backup objects for `anon` and `authenticated` application roles, including project administrators.
 
-Privileged Supabase credentials remain server-side and are never placed in Flutter Web, Vercel client configuration, or source control.
-
-The current backup scope includes the review application's core tables:
-
-- `projects`
-- `project_members`
-- `articles`
-- `article_assignments`
-- `screening_decisions`
-- `conflict_messages`
-- `conflict_resolutions`
-
-The backup is intended as an application-data backup, not as a full Supabase disaster-recovery backup.
+Application backups exclude Supabase Auth accounts and credentials, unrelated projects, platform tables and unrelated Storage objects. They are not full disaster-recovery backups. Database exports and Storage object backups must be managed separately.
 
 ## Current functionality
 
-### Working
+### Implemented
 
-- Flutter Web application
-- Responsive navigation
-- Project dashboard
-- Supabase authentication
-- PostgreSQL integration
-- Project and member retrieval
-- PostgreSQL-side screening statistics
-- Project-scoped administrator role
-- Supabase Edge Function for application-data backup
-- CSV file selection
-- CSV parsing
-- CSV preview
-- CSV column mapping
-- Vercel deployment
+- Responsive Flutter Web interface and project dashboard
+- Supabase authentication and project-scoped roles
+- Bibliographic CSV preview, mapping and article import
+- Article search, metadata, abstracts and pagination
+- Administrator-controlled balanced reviewer assignment
+- Independent blinded screening and revisable decisions
+- Screening history with timestamps and colored decision labels
+- Conflict discussion, single-reviewer consensus and third-reviewer arbitration
+- Automatic resolution reassessment and audit history
+- Screening statistics and reviewer progress
+- Protected application backups (version 6)
+- Production deployment to Supabase and Vercel
 
-### In development
+### Remaining work
 
-- CSV validation
-- Duplicate detection
-- Article collection import
-- Reviewer assignment
-- Screening-result import
-- Conflict management UI
-- Consensus and arbitration workflow
-- Reviewer leaderboard based on real screening activity
-- Automated Vercel deployments
-- Additional application administration features
+- Final production smoke tests and physical smartphone verification
+- Direct Storage API authorization and concurrent-operation testing
+- Full Auth and Storage disaster-recovery rehearsal
+- Import of the actual literature dataset and production reviewer assignments
+- Further automated testing and deployment automation
+- Screening-result import from external platforms, if required
+- Further model characterization workflow development
 
 ## Local development
 
 ### Requirements
 
-Install:
-
-- Flutter
-- Dart
-- Android Studio
-- Node.js
-- npm
-- Git
-- Supabase CLI
-- Vercel CLI
-
-The Supabase CLI and Vercel CLI may be installed locally through npm.
-
-### Flutter dependencies
-
-Install project dependencies:
+Install Flutter (including Dart), Node.js, npm, Git and Docker. Android Studio is the development IDE. Supabase CLI and Vercel CLI can be invoked through npm.
 
 ```bash
 flutter pub get
-```
-
-Analyze the project:
-
-```bash
 flutter analyze
-```
-
-Run tests:
-
-```bash
 flutter test
 ```
 
-### Running locally
+### Local Supabase
 
-The application requires the Supabase project URL and publishable key.
-
-With fish shell:
-
-```fish
-set -x SUPABASE_URL 'https://YOUR_PROJECT.supabase.co'
-set -x SUPABASE_PUBLISHABLE_KEY 'YOUR_PUBLISHABLE_KEY'
+```bash
+npx supabase start
+npx supabase status
+npx supabase db push --local
 ```
 
-Then:
+Run the backup Edge Function in a separate terminal when testing backups:
+
+```bash
+npx supabase functions serve create-review-backup
+```
+
+### Running Flutter locally
+
+Use the local Supabase URL and the local publishable key reported by `supabase status`. In fish:
 
 ```fish
+set -gx SUPABASE_URL http://127.0.0.1:54321
+set -gx SUPABASE_PUBLISHABLE_KEY 'YOUR_LOCAL_PUBLISHABLE_KEY'
+
 flutter run -d chrome \
   --dart-define=SUPABASE_URL=$SUPABASE_URL \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY
 ```
 
-### Important
+Never use a secret or service-role key in the Flutter client. Keep local and production environments separate.
 
-Do not put Supabase secret keys, service-role keys, database passwords, or other privileged credentials into the Flutter application or GitHub repository.
+### Database tests
 
-## Supabase development
-
-The repository contains version-controlled database migrations under:
-
-```text
-supabase/migrations/
-```
-
-Edge Functions are stored under:
-
-```text
-supabase/functions/
-```
-
-The local Supabase CLI project is linked to the hosted project.
-
-Example:
+The repository includes SQL integration tests for reviewer assignment and review security. They are intended for the local test database with the expected test accounts and fixtures.
 
 ```bash
-npx supabase link --project-ref YOUR_PROJECT_REF
+psql -X -v ON_ERROR_STOP=1 \
+  'postgresql://postgres:postgres@127.0.0.1:54322/postgres' \
+  -f tests/test_reviewer_assignment.sql
+
+psql -X -v ON_ERROR_STOP=1 \
+  'postgresql://postgres:postgres@127.0.0.1:54322/postgres' \
+  -f tests/test_review_security.sql
 ```
 
-Deploy an Edge Function:
+The tests use transactions and roll back their test changes. Do not run these fixture-based tests against production.
+
+## Production deployment
+
+Database migrations are version-controlled in `supabase/migrations/`; Edge Functions are stored in `supabase/functions/`.
+
+Before deploying, run local tests, create and verify a private production database backup, inspect the linked project and review pending migrations.
 
 ```bash
-npx supabase functions deploy FUNCTION_NAME
+npx supabase migration list --remote
+npx supabase db push --remote --dry-run
 ```
 
-Local Supabase CLI state and temporary files are intentionally excluded from Git.
-
-## Vercel deployment
-
-The production application is hosted on Vercel.
-
-The current production domain is:
-
-```text
-https://review-workspace.vercel.app
-```
-
-Flutter is built locally before deployment:
+After reviewing the target and migration list, apply the migrations and deploy the backup function:
 
 ```bash
+npx supabase db push --remote
+npx supabase functions deploy create-review-backup --remote=YOUR_PROJECT_REF
+npx supabase functions list --remote=YOUR_PROJECT_REF
+```
+
+### Flutter production build
+
+In fish, configure the production URL and publishable key:
+
+```fish
+set -gx SUPABASE_URL 'https://YOUR_PROJECT.supabase.co'
+set -gx SUPABASE_PUBLISHABLE_KEY 'YOUR_PRODUCTION_PUBLISHABLE_KEY'
+
 flutter build web --release \
   --dart-define=SUPABASE_URL=$SUPABASE_URL \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY
 ```
 
-The resulting application is located in:
+### Prebuilt Vercel deployment
 
-```text
-build/web/
-```
+Use the existing linked Vercel project. The compiled website is located in `build/web/`. Prepare `.vercel/output/static` to contain the current compiled files. In the established local setup, this path is already linked to `build/web/`; do not copy files onto themselves.
 
-A prebuilt Vercel deployment can then be created with:
+For a fresh setup, where `.vercel/output/static` does not yet exist:
 
 ```bash
-npx vercel build
+mkdir -p .vercel/output/static
+cp -a build/web/. .vercel/output/static/
+```
+
+Create the Build Output API configuration for Flutter single-page routing:
+
+```bash
+printf '%s\n' '{"version":3,"routes":[{"handle":"filesystem"},{"src":"/.*","dest":"/index.html"}]}' > .vercel/output/config.json
+```
+
+Verify the linked Vercel project and compiled output before deploying:
+
+```bash
+cat .vercel/project.json
+cmp build/web/main.dart.js .vercel/output/static/main.dart.js
 npx vercel deploy --prebuilt --prod
 ```
 
-## Security
+Perform production smoke tests before opening the workspace to the review team. Publish verified source commits to GitHub after checking the deployment configuration. Automatic Git-triggered deployment is not assumed to be configured.
 
-This repository is public.
+## Security and verification
 
-The repository therefore must never contain:
+This repository is public. Never commit secret keys, service-role keys, database passwords, user passwords, authentication tokens, private backups or private research data.
 
-- Supabase secret keys
-- Supabase service-role keys
-- database passwords
-- user passwords
-- authentication tokens
-- private backup files
-- private research data
+The Supabase publishable key is intended for client-side use. Security relies on authentication, project-scoped authorization, PostgreSQL Row Level Security, restricted table privileges and server-side validation. Privileged backup credentials remain server-side.
 
-The Supabase publishable key may be present in a public client application. Database access is protected through authentication and PostgreSQL Row Level Security.
+Local CLI state, build artifacts and environment files should remain excluded from Git, including `node_modules/`, `supabase/.temp/`, `.vercel/`, `.env` and `.env.*`.
 
-The `.gitignore` intentionally excludes:
+### Verification status (29 November 2026)
 
-```text
-node_modules/
-supabase/.temp/
-.vercel/
-.env
-.env.*
-```
+| Check | Result |
+| --- | --- |
+| Flutter analysis | No issues found |
+| Flutter unit tests | 2 passed |
+| Reviewer assignment SQL tests | Passed |
+| Database security assertions | 18 passed |
+| Protected backup format 6 | Export verified locally |
+| Production database backup | Created; checksums verified |
+| Application-level restoration | Passed in isolated Docker database |
+| Production migration rehearsal | 9 migrations passed |
+| Production migrations | All 15 synchronized through `20261124001500` |
+| Production backup Edge Function | Deployed and active |
+| Vercel production deployment | Successful |
+| Production smoke tests | Pending verification |
+| Full disaster recovery, direct Storage API and concurrency tests | Outstanding |
 
-## Current data policy
+The restoration rehearsal used placeholder authentication users and reconstructed Storage schema definitions. It does not establish full Supabase disaster recovery. The production database contained no articles or screening decisions at the time of the rehearsal.
 
-The repository contains application source code and development configuration.
+## Data policy
 
-Real review data should remain in the private Supabase environment and should not be committed to GitHub.
+Real review data must remain in the private Supabase environment. Synthetic development fixtures must remain separate from production data. Backups and database exports must be stored securely outside the public repository.
 
-## Project roadmap
+## Roadmap
 
-### Phase 1 — Foundation
-
-- Flutter project
-- GitHub repository
-- Responsive UI
-- Supabase integration
-- Authentication
-
-### Phase 2 — Review data
-
-- PostgreSQL schema
-- Screening statistics
-- Reviewer activity
-- Conflict management
-
-### Phase 3 — Import workflow
-
-- CSV preview
-- Validation
-- Duplicate detection
-- Article import
-- Screening-result import
-
-### Phase 4 — Administration
-
-- Project-scoped administrator role
-- Backup management
-- Audit and administrative tools
-
-### Phase 5 — Production workflow
-
-- Automated deployment
-- Additional reliability checks
-- Backup restoration testing
-- Production data import
+- **Foundation:** Flutter, responsive UI, authentication and Supabase integration — implemented.
+- **Review data:** bibliographic import, assignments, screening, statistics and conflict management — implemented.
+- **Administration:** project-scoped roles, protected backups and audit history — implemented.
+- **Production workflow:** backend and frontend deployed; final verification and dataset import remain.
+- **Future development:** characterization, expanded test coverage, recovery procedures and deployment automation.
 
 ## Development principle
 
-The application is intended for a small research team.
-
-The design goal is to keep the workflow simple, transparent, and auditable while avoiding unnecessary duplication of functionality already provided by screening platforms such as Rayyan or ASReview.
+The application is intended for a small research team. Its design prioritizes a simple, transparent and auditable workflow while avoiding unnecessary duplication of functionality provided by external screening platforms such as Rayyan or ASReview.
