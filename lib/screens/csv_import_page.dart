@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/project_service.dart';
 
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
@@ -23,7 +25,18 @@ class _CsvImportPageState extends State<CsvImportPage> {
   final ScrollController _horizontalController = ScrollController();
 
   bool _isPicking = false;
+  bool _importing = false;
+  String? _importStatus;
+  double _progress = 0;
+
   int _previewVersion = 0;
+  late Future<Map<String, dynamic>?> _access;
+
+  @override
+  void initState() {
+    super.initState();
+    _access = ProjectService().getImportProject();
+  }
 
   static const _maxPreviewBytes = 100 * 1024 * 1024;
 
@@ -34,20 +47,136 @@ class _CsvImportPageState extends State<CsvImportPage> {
   }
 
   static const fields = <String, String>{
-    'id': 'Article ID',
     'title': 'Title',
+    'abstract': 'Abstract',
     'doi': 'DOI',
-    'reviewer': 'Reviewer',
-    'decision': 'Decision',
-    'timestamp': 'Screening timestamp',
+    'pmid': 'PMID',
+    'authors': 'Authors',
+    'publication_year': 'Publication year',
+    'journal': 'Journal / publication source',
+    'volume': 'Volume',
+    'issue': 'Issue',
+    'source_databases': 'Source databases',
   };
 
+  Future<void> _importArticles() async {
+    if (_importing || _isPicking || records.isEmpty) return;
+    setState(() {
+      _importing = true;
+      error = null;
+      _importStatus = null;
+      _progress = 0;
+    });
+    var processed = 0;
+    var inserted = 0;
+    try {
+      if (mapping['title'] == null) {
+        throw const FormatException('Map the Title column first.');
+      }
+      final mapped = mapping.values.whereType<String>().toList();
+      if (mapped.toSet().length != mapped.length) {
+        throw const FormatException('Map each CSV column only once.');
+      }
+      final rows = <Map<String, dynamic>>[];
+      var warnings = 0;
+      for (var i = 0; i < records.length; i++) {
+        final row = <String, dynamic>{};
+        for (final field in fields.keys) {
+          final header = mapping[field];
+          final value = header == null
+              ? ''
+              : records[i][headers.indexOf(header)].trim();
+          row[field] = value.isEmpty ? null : value;
+        }
+        if (row['title'] == null) {
+          throw FormatException('Data row ${i + 1}: missing title.');
+        }
+        final year = row['publication_year'];
+        final parsedYear = year == null ? null : int.tryParse(year.toString());
+        if (year != null &&
+            (parsedYear == null || parsedYear < 1800 || parsedYear > 2200)) {
+          throw FormatException('Data row ${i + 1}: invalid publication year.');
+        }
+        row['publication_year'] = parsedYear;
+        if ([
+          'abstract',
+          'authors',
+          'publication_year',
+          'journal',
+          'source_databases',
+        ].any((k) => row[k] == null)) {
+          warnings++;
+        }
+        rows.add(row);
+      }
+      final project = await ProjectService().getImportProject();
+      if (!mounted) return;
+      if (project == null) {
+        throw StateError('Project administrator access required.');
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confirm article import'),
+          content: Text(
+            'Import ${rows.length} prepared records into ${project['title']}? '
+            '$warnings records have missing bibliographic or source metadata. '
+            'Scientific deduplication must already be completed outside this application.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      for (var start = 0; start < rows.length; start += 100) {
+        final end = start + 100 < rows.length ? start + 100 : rows.length;
+        final result = await Supabase.instance.client.rpc(
+          'import_bibliographic_articles',
+          params: {
+            'p_project_id': project['id'],
+            'p_rows': rows.sublist(start, end),
+          },
+        );
+        inserted += (result as num).toInt();
+        processed = end;
+        if (!mounted) return;
+        setState(() {
+          _progress = processed / rows.length;
+          _importStatus =
+              '$processed / ${rows.length} processed; $inserted inserted.';
+        });
+      }
+      if (!mounted) return;
+      setState(
+        () => _importStatus =
+            'Import complete: $inserted inserted; ${processed - inserted} exact repeats skipped. $warnings rows with missing metadata.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => error =
+            'Import stopped: $e. Confirmed batches: $processed rows processed, $inserted inserted. Retrying the same file is safe for exact repeats.',
+      );
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
   Future<void> pickFile() async {
-    if (_isPicking || !mounted) return;
+    if (_isPicking || _importing || !mounted) return;
 
     setState(() {
       _isPicking = true;
       error = null;
+      _importStatus = null;
     });
 
     try {
@@ -128,12 +257,16 @@ class _CsvImportPageState extends State<CsvImportPage> {
       final detected = <String, String?>{};
       for (final field in fields.keys) {
         final candidates = switch (field) {
-          'id' => ['article_id', 'record_id', 'id', 'source_record_id'],
           'title' => ['title', 'article_title'],
+          'abstract' => ['abstract'],
           'doi' => ['doi'],
-          'reviewer' => ['reviewer', 'reviewer_id', 'user', 'screened_by'],
-          'decision' => ['decision', 'vote', 'label', 'screening_decision'],
-          'timestamp' => ['timestamp', 'screened_at', 'submitted_at', 'date'],
+          'pmid' => ['pmid', 'pubmed_id'],
+          'authors' => ['authors', 'author_names'],
+          'publication_year' => ['publication_year', 'year'],
+          'journal' => ['journal', 'source_title', 'journal/book'],
+          'volume' => ['volume'],
+          'issue' => ['issue'],
+          'source_databases' => ['source_databases'],
           _ => <String>[],
         };
         final matches = newHeaders.where(
@@ -223,15 +356,48 @@ class _CsvImportPageState extends State<CsvImportPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PageFrame(
-    title: 'Import screening results',
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
+    future: _access,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const PageFrame(
+          title: 'Import articles',
+          description: 'Checking project permissions...',
+          children: [Center(child: CircularProgressIndicator())],
+        );
+      }
+      if (snapshot.hasError || snapshot.data == null) {
+        return PageFrame(
+          title: 'Import articles',
+          description: 'Import access restricted',
+          children: [
+            Text(
+              snapshot.hasError
+                  ? 'Unable to verify import permissions: ${snapshot.error}'
+                  : 'Only project administrators can import articles. Exactly one accessible project is required.',
+            ),
+            OutlinedButton(
+              onPressed: () => setState(() {
+                _access = ProjectService().getImportProject();
+              }),
+              child: const Text('Retry'),
+            ),
+          ],
+        );
+      }
+      return _buildImportPage(context);
+    },
+  );
+
+  Widget _buildImportPage(BuildContext context) => PageFrame(
+    title: 'Import articles',
     description:
-        'Preview and map CSV columns locally. Nothing is uploaded to the database.',
+        'Preview a deduplicated CSV, map bibliographic fields, then confirm import.',
     children: [
       Align(
         alignment: Alignment.centerLeft,
         child: FilledButton.icon(
-          onPressed: _isPicking ? null : pickFile,
+          onPressed: _isPicking || _importing ? null : pickFile,
           icon: const Icon(Icons.upload_file_outlined),
           label: Text(_isPicking ? 'Opening CSV...' : 'Choose CSV file'),
         ),
@@ -276,7 +442,9 @@ class _CsvImportPageState extends State<CsvImportPage> {
                   ),
                 ),
               ],
-              onChanged: (value) => setState(() => mapping[entry.key] = value),
+              onChanged: _importing
+                  ? null
+                  : (value) => setState(() => mapping[entry.key] = value),
             ),
           ),
         ),
@@ -394,9 +562,17 @@ class _CsvImportPageState extends State<CsvImportPage> {
         ],
         const SizedBox(height: 12),
         const Text(
-          'Preview only: importing, deduplication, reviewer matching, '
-          'and database writes are not enabled.',
+          'Use a prepared, deduplicated master CSV. Import requires project administrator access.',
         ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: _importing || _isPicking || records.isEmpty
+              ? null
+              : _importArticles,
+          child: const Text('Import articles into database'),
+        ),
+        if (_importing) LinearProgressIndicator(value: _progress),
+        if (_importStatus != null) Text(_importStatus!),
       ],
     ],
   );

@@ -16,6 +16,7 @@ class ReviewArticle {
   final String id;
   final String title;
   final String? doi;
+  final String? abstractText, pmid, journal, volume, issue, sourceDatabases;
   final String? authors;
   final int? publicationYear;
   final String? source;
@@ -28,6 +29,12 @@ class ReviewArticle {
     required this.id,
     required this.title,
     required this.doi,
+    this.abstractText,
+    this.pmid,
+    this.journal,
+    this.volume,
+    this.issue,
+    this.sourceDatabases,
     required this.authors,
     required this.publicationYear,
     required this.source,
@@ -55,25 +62,45 @@ class ArticleReviewerAssignment {
 class ArticleService {
   final SupabaseClient _client = Supabase.instance.client;
 
+  Future<List<Map<String, dynamic>>> _all(
+    String table,
+    String columns,
+    String projectId,
+    List<String> keys,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      var query = _client
+          .from(table)
+          .select(columns)
+          .eq('project_id', projectId)
+          .order(keys.first);
+      for (final key in keys.skip(1)) {
+        query = query.order(key);
+      }
+      final page = await query.range(rows.length, rows.length + 499);
+      if (page.isEmpty) return rows;
+      rows.addAll(page);
+    }
+  }
+
   Future<List<ReviewArticle>> getArticles(String projectId) async {
     final results = await Future.wait([
-      _client
-          .from('articles')
-          .select('id, title, doi, authors, publication_year, source')
-          .eq('project_id', projectId)
-          .order('title'),
-      _client
-          .from('article_assignments')
-          .select('article_id, reviewer_id')
-          .eq('project_id', projectId),
-      _client
-          .from('screening_decisions')
-          .select('article_id, reviewer_id, vote')
-          .eq('project_id', projectId),
-      _client
-          .from('project_members')
-          .select('user_id, display_name')
-          .eq('project_id', projectId),
+      _all(
+        'articles',
+        'id, title, doi, authors, publication_year, source, abstract, pmid, journal, volume, issue, source_databases',
+        projectId,
+        ['id'],
+      ),
+      _all('article_assignments', 'article_id, reviewer_id', projectId, [
+        'article_id',
+        'reviewer_id',
+      ]),
+      _all('screening_decisions', 'article_id, reviewer_id, vote', projectId, [
+        'article_id',
+        'reviewer_id',
+      ]),
+      _all('project_members', 'user_id, display_name', projectId, ['user_id']),
     ]);
 
     final articleRows = List<Map<String, dynamic>>.from(results[0] as List);
@@ -170,6 +197,7 @@ class ArticleService {
       );
     }
 
+    articles.sort((a, b) => a.title.compareTo(b.title));
     return articles;
   }
 }

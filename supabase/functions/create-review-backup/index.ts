@@ -83,55 +83,47 @@ Deno.serve(async (req) => {
     return json({ error: 'Project administrator access required' }, 403);
   }
 
-  const [project, members, articles, assignments, decisions, messages, resolutions, characterizations] =
-    await Promise.all([
-      admin.from('projects').select('id, title, created_at').eq('id', projectId).single(),
-      admin.from('project_members')
-        .select('project_id, user_id, display_name, role, created_at')
-        .eq('project_id', projectId),
-      admin.from('articles')
-        .select('id, project_id, source, source_record_id, doi, title, authors, publication_year, created_at')
-        .eq('project_id', projectId),
-      admin.from('article_assignments')
-        .select('project_id, article_id, reviewer_id, assigned_at')
-        .eq('project_id', projectId),
-      admin.from('screening_decisions')
-        .select('id, project_id, article_id, reviewer_id, vote, submitted_at, source_import_id')
-        .eq('project_id', projectId),
-      admin.from('conflict_messages')
-        .select('id, project_id, article_id, author_id, body, created_at')
-        .eq('project_id', projectId),
-      admin.from('conflict_resolutions')
-        .select('id, project_id, article_id, method, final_vote, decided_by, rationale, decided_at')
-        .eq('project_id', projectId),
-      admin.from('model_characterizations')
-        .select('*')
-        .eq('project_id', projectId),
-    ]);
+  async function allRows(table: string, keys: string[]) {
+    const rows: Record<string, unknown>[] = [];
+    while (true) {
+      let query = admin.from(table).select('*').eq('project_id', projectId);
+      for (const key of keys) query = query.order(key);
+      const { data, error } = await query.range(rows.length, rows.length + 499);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      if (!data?.length) return rows;
+      rows.push(...data);
+    }
+  }
 
-  const results = [project, members, articles, assignments, decisions, messages, resolutions, characterizations];
-  const firstError = results.find((result) => result.error);
-  if (firstError?.error) {
-    return json({ error: firstError.error.message }, 500);
+  const project = await admin.from('projects').select('id, title, created_at').eq('id', projectId).single();
+  if (project.error) return json({error: project.error.message}, 500);
+  let tables;
+  try {
+    const [members, articles, assignments, decisions, messages, resolutions, characterizations] = await Promise.all([
+      allRows('project_members', ['user_id']),
+      allRows('articles', ['id']),
+      allRows('article_assignments', ['article_id', 'reviewer_id']),
+      allRows('screening_decisions', ['id']),
+      allRows('conflict_messages', ['id']),
+      allRows('conflict_resolutions', ['article_id']),
+      allRows('model_characterizations', ['id']),
+    ]);
+    tables = {projects: [project.data], project_members: members, articles,
+      article_assignments: assignments, screening_decisions: decisions,
+      conflict_messages: messages, conflict_resolutions: resolutions,
+      model_characterizations: characterizations};
+  } catch (error) {
+    return json({error: String(error)}, 500);
   }
 
   const exportedAt = new Date().toISOString();
   const backup = {
-    backup_version: 2,
+    backup_version: 3,
     application: 'Review Workspace',
     project: project.data,
     exported_at: exportedAt,
     exported_by: user.id,
-    tables: {
-      projects: project.data ? [project.data] : [],
-      project_members: members.data ?? [],
-      articles: articles.data ?? [],
-      article_assignments: assignments.data ?? [],
-      screening_decisions: decisions.data ?? [],
-      conflict_messages: messages.data ?? [],
-      conflict_resolutions: resolutions.data ?? [],
-      model_characterizations: characterizations.data ?? [],
-    },
+    tables,
     excluded_from_this_backup: [
       'Supabase Auth users and credentials',
       'Supabase Storage objects outside review-backups',
@@ -173,10 +165,18 @@ Deno.serve(async (req) => {
       }, 500);
     }
 
+    const downloadUrl = new URL(signed.signedUrl);
+    // Local CLI gateway is internal to Docker; never rewrite hosted URLs.
+    if (downloadUrl.protocol === 'http:' &&
+        downloadUrl.hostname === 'kong' && downloadUrl.port === '8000') {
+      downloadUrl.hostname = '127.0.0.1';
+      downloadUrl.port = '54321';
+    }
+
     return json({
       filename,
       exported_at: exportedAt,
-      download_url: signed.signedUrl,
+      download_url: downloadUrl.toString(),
       project_id: projectId,
     });
 });

@@ -408,6 +408,37 @@ class _ArticlesPageState extends State<ArticlesPage> {
                               : Icons.article_outlined,
                         ),
                         title: Text(article.title),
+                        onTap: () => showDialog<void>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(article.title),
+                            content: SizedBox(
+                              width: 720,
+                              child: SingleChildScrollView(
+                                child: SelectableText(
+                                  [
+                                    'Authors: ${article.authors ?? "Not available"}',
+                                    'Year: ${article.publicationYear ?? "Not available"}',
+                                    'Journal: ${article.journal ?? "Not available"}',
+                                    'Volume: ${article.volume ?? "-"}; Issue: ${article.issue ?? "-"}',
+                                    'DOI: ${article.doi ?? "-"}',
+                                    'PMID: ${article.pmid ?? "-"}',
+                                    'Sources: ${article.sourceDatabases ?? "-"}',
+                                    '',
+                                    article.abstractText ??
+                                        'No abstract available.',
+                                  ].join('\\n'),
+                                ),
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(),
+                                child: const Text('Close'),
+                              ),
+                            ],
+                          ),
+                        ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -420,6 +451,12 @@ class _ArticlesPageState extends State<ArticlesPage> {
                             if (article.authors != null &&
                                 article.authors!.isNotEmpty)
                               Text(article.authors!),
+                            Text(
+                              [
+                                article.journal,
+                                article.publicationYear?.toString(),
+                              ].whereType<String>().join(" · "),
+                            ),
                             const SizedBox(height: 4),
                             for (final assignment in article.assignments)
                               Text(
