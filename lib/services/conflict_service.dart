@@ -58,32 +58,117 @@ class ConflictStatistics {
 class ConflictService {
   final SupabaseClient _client = Supabase.instance.client;
 
+  Future<List<Map<String, dynamic>>> _all(
+    String table,
+    String columns,
+    String projectId,
+    List<String> keys, {
+    String? articleId,
+  }) async {
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      var filter = _client
+          .from(table)
+          .select(columns)
+          .eq('project_id', projectId);
+      if (articleId != null) {
+        filter = filter.eq('article_id', articleId);
+      }
+      var query = filter.order(keys.first);
+      for (final key in keys.skip(1)) {
+        query = query.order(key);
+      }
+      final page = await query.range(rows.length, rows.length + 499);
+      if (page.isEmpty) return rows;
+      rows.addAll(page);
+    }
+  }
+
+  String? get userId => _client.auth.currentUser?.id;
+
+  Future<Map<String, dynamic>> article(
+    String projectId,
+    String articleId,
+  ) async => await _client
+      .from('articles')
+      .select(
+        'title, abstract, authors, journal, publication_year, doi, pmid, volume, issue',
+      )
+      .eq('project_id', projectId)
+      .eq('id', articleId)
+      .single();
+
+  Future<List<Map<String, dynamic>>> messages(
+    String projectId,
+    String articleId,
+  ) => _all('conflict_messages', 'id, author_id, body, created_at', projectId, [
+    'created_at',
+    'id',
+  ], articleId: articleId);
+
+  Future<void> post(String projectId, String articleId, String body) async {
+    await _client.rpc(
+      'post_conflict_message',
+      params: {
+        'p_project_id': projectId,
+        'p_article_id': articleId,
+        'p_body': body,
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> requests(String projectId) =>
+      _all('arbitration_requests', '*', projectId, ['article_id']);
+
+  Future<List<Map<String, dynamic>>> proposals(
+    String projectId,
+    String articleId,
+  ) => _all('conflict_proposals', '*', projectId, [
+    'reviewer_id',
+  ], articleId: articleId);
+
+  Future<List<Map<String, dynamic>>> resolutions(
+    String projectId,
+    String articleId,
+  ) => _all('conflict_resolutions', '*', projectId, [
+    'article_id',
+  ], articleId: articleId);
+
+  Future<void> act(
+    String projectId,
+    String articleId,
+    String action, {
+    String? vote,
+    String? rationale,
+  }) async {
+    await _client.rpc(
+      'act_on_conflict',
+      params: {
+        'p_project_id': projectId,
+        'p_article_id': articleId,
+        'p_action': action,
+        'p_vote': vote,
+        'p_rationale': rationale,
+      },
+    );
+  }
+
   Future<ConflictStatistics> getStatistics(String projectId) async {
     final results = await Future.wait([
-      _client
-          .from('articles')
-          .select('id, title, doi')
-          .eq('project_id', projectId),
-      _client
-          .from('article_assignments')
-          .select('article_id, reviewer_id')
-          .eq('project_id', projectId),
-      _client
-          .from('screening_decisions')
-          .select('article_id, reviewer_id, vote')
-          .eq('project_id', projectId),
-      _client
-          .from('project_members')
-          .select('user_id, display_name')
-          .eq('project_id', projectId),
-      _client
-          .from('conflict_messages')
-          .select('article_id')
-          .eq('project_id', projectId),
-      _client
-          .from('conflict_resolutions')
-          .select('article_id, method')
-          .eq('project_id', projectId),
+      _all('articles', 'id, title, doi', projectId, ['id']),
+      _all('article_assignments', 'article_id, reviewer_id', projectId, [
+        'article_id',
+        'reviewer_id',
+      ]),
+      _all('screening_decisions', 'article_id, reviewer_id, vote', projectId, [
+        'article_id',
+        'reviewer_id',
+      ]),
+      _all('project_members', 'user_id, display_name', projectId, ['user_id']),
+      _all('conflict_messages', 'article_id', projectId, ['id']),
+      _all('conflict_resolutions', 'article_id, method', projectId, [
+        'article_id',
+      ]),
     ]);
 
     final articles = List<Map<String, dynamic>>.from(results[0] as List);
@@ -161,7 +246,7 @@ class ConflictService {
 
       final votes = articleVotes.values.toSet();
 
-      if (votes.length <= 1) {
+      if (votes.length <= 1 && !resolutionByArticle.containsKey(articleId)) {
         continue;
       }
 

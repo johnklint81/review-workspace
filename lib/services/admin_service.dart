@@ -18,22 +18,43 @@ class AdminService {
   }
 
   Future<BackupDownload> createReviewBackup(String projectId) async {
-    final response = await _client.functions.invoke(
-      'create-review-backup',
-      body: {'project_id': projectId},
-    );
+    try {
+      final response = await _client.functions.invoke(
+        'create-review-backup',
+        body: {'project_id': projectId},
+      );
 
-    final data = Map<String, dynamic>.from(response.data as Map);
-    return BackupDownload(
-      filename: data['filename'] as String,
-      downloadUrl: data['download_url'] as String,
-    );
+      if (response.status < 200 || response.status >= 300) {
+        throw BackupRequestException(response.status);
+      }
+
+      final data = Map<String, dynamic>.from(response.data as Map);
+      return BackupDownload(
+        filename: data['filename'] as String,
+        articleCount: (data['article_count'] as num).toInt(),
+        assignmentCount: (data['assignment_count'] as num).toInt(),
+        sizeBytes: (data['size_bytes'] as num).toInt(),
+      );
+    } on FunctionException catch (e) {
+      throw BackupRequestException(e.status);
+    }
   }
 }
 
 class BackupDownload {
   final String filename;
-  final String downloadUrl;
+  final int articleCount, assignmentCount, sizeBytes;
 
-  const BackupDownload({required this.filename, required this.downloadUrl});
+  const BackupDownload({
+    required this.filename,
+    required this.articleCount,
+    required this.assignmentCount,
+    required this.sizeBytes,
+  });
+}
+
+class BackupRequestException implements Exception {
+  final int status;
+
+  const BackupRequestException(this.status);
 }

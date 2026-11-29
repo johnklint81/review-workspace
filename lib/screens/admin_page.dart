@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../services/admin_service.dart';
+import 'assignment_panel.dart';
 import '../services/project_service.dart';
 import '../widgets/summary_widgets.dart';
 
@@ -19,6 +19,8 @@ class _AdminPageState extends State<AdminPage> {
   String? role;
   String? error;
   String? message;
+  String? backupError;
+  bool backupRestricted = false;
 
   @override
   void initState() {
@@ -57,28 +59,36 @@ class _AdminPageState extends State<AdminPage> {
 
     setState(() {
       creatingBackup = true;
-      error = null;
+      backupError = null;
+      backupRestricted = false;
       message = null;
     });
 
     try {
       final backup = await AdminService().createReviewBackup(id);
-      final uri = Uri.parse(backup.downloadUrl);
-      final opened = await launchUrl(uri, webOnlyWindowName: '_blank');
-
-      if (!opened) {
-        throw StateError('Could not open the backup download URL.');
-      }
-
       if (!mounted) return;
       setState(() {
         message =
-            'Backup created: ${backup.filename}. The download link is valid for 15 minutes.';
+            'Protected backup created: ${backup.filename}\n'
+            'Articles: ${backup.articleCount}; assignments: ${backup.assignmentCount}\n'
+            'Size: ${backup.sizeBytes} bytes. Contents are available only through privileged storage access.';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        error = e.toString();
+        final status = e is BackupRequestException ? e.status : null;
+        backupRestricted = status == 409;
+        if (backupRestricted) {
+          backupError =
+              'Full application backups are unavailable while articles have only one screening decision. Use a privileged database backup outside Review Workspace.';
+        } else if (status == 401 || status == 403) {
+          backupError =
+              'Backup access denied. Check your session and administrator permissions.';
+        } else {
+          backupError = status == null
+              ? 'Could not create or open the backup. Please try again.'
+              : 'Could not create the backup (HTTP $status). Please try again.';
+        }
       });
     } finally {
       if (mounted) {
@@ -157,6 +167,8 @@ class _AdminPageState extends State<AdminPage> {
           ),
         ),
         const SizedBox(height: 16),
+        AssignmentPanel(projectId: projectId!),
+        const SizedBox(height: 16),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -169,7 +181,7 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Creates a downloadable JSON backup containing the C. elegans review project, members, articles, assignments, screening decisions, conflict messages, and conflict resolutions. Supabase Auth accounts, platform tables, and unrelated projects are excluded.',
+                  'Creates a protected JSON backup containing the C. elegans review project, members, articles, assignments, screening decisions, conflict messages, and conflict resolutions. Screening decision history is included. Supabase Auth accounts, platform tables, and unrelated projects are excluded. Readable downloads are not available through this application.',
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -180,7 +192,7 @@ class _AdminPageState extends State<AdminPage> {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.download_outlined),
+                      : const Icon(Icons.backup_outlined),
                   label: Text(
                     creatingBackup ? 'Creating backup...' : 'Create backup',
                   ),
@@ -189,12 +201,30 @@ class _AdminPageState extends State<AdminPage> {
                   const SizedBox(height: 12),
                   Text(message!),
                 ],
-                if (error != null) ...[
+                if (backupError != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: backupRestricted
+                            ? const Color(0xFF92400E)
+                            : Theme.of(context).colorScheme.error,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          backupRestricted
+                              ? 'Backup temporarily restricted'
+                              : 'Backup failed',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(backupError!),
+                      ],
                     ),
                   ),
                 ],

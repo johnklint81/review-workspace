@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
   if (project.error) return json({error: project.error.message}, 500);
   let tables;
   try {
-    const [members, articles, assignments, decisions, messages, resolutions, characterizations] = await Promise.all([
+    const [members, articles, assignments, decisions, messages, resolutions, characterizations, history, proposals, arbitration, resolutionHistory] = await Promise.all([
       allRows('project_members', ['user_id']),
       allRows('articles', ['id']),
       allRows('article_assignments', ['article_id', 'reviewer_id']),
@@ -107,18 +107,22 @@ Deno.serve(async (req) => {
       allRows('conflict_messages', ['id']),
       allRows('conflict_resolutions', ['article_id']),
       allRows('model_characterizations', ['id']),
+      allRows('screening_decision_history', ['id']),
+      allRows('conflict_proposals', ['article_id', 'reviewer_id']),
+      allRows('arbitration_requests', ['article_id']),
+      allRows('conflict_resolution_history', ['id']),
     ]);
     tables = {projects: [project.data], project_members: members, articles,
       article_assignments: assignments, screening_decisions: decisions,
       conflict_messages: messages, conflict_resolutions: resolutions,
-      model_characterizations: characterizations};
+      model_characterizations: characterizations, screening_decision_history: history, conflict_proposals: proposals, arbitration_requests: arbitration, conflict_resolution_history: resolutionHistory};
   } catch (error) {
     return json({error: String(error)}, 500);
   }
 
   const exportedAt = new Date().toISOString();
   const backup = {
-    backup_version: 3,
+    backup_version: 6,
     application: 'Review Workspace',
     project: project.data,
     exported_at: exportedAt,
@@ -149,34 +153,16 @@ Deno.serve(async (req) => {
       return json({ error: uploadError.message }, 500);
     }
 
-    const { data: signed, error: signedError } = await admin.storage
-      .from('review-backups')
-      .createSignedUrl(
-        upload.path,
-        60 * 15,
-        {
-          download: filename,
-        },
-      );
-
-    if (signedError || !signed?.signedUrl) {
-      return json({
-        error: signedError?.message ?? 'Could not create download URL',
-      }, 500);
-    }
-
-    const downloadUrl = new URL(signed.signedUrl);
-    // Local CLI gateway is internal to Docker; never rewrite hosted URLs.
-    if (downloadUrl.protocol === 'http:' &&
-        downloadUrl.hostname === 'kong' && downloadUrl.port === '8000') {
-      downloadUrl.hostname = '127.0.0.1';
-      downloadUrl.port = '54321';
-    }
-
+    // Never issue a readable URL from the reviewer application.
+    // Privileged operators can retrieve the private object outside it.
     return json({
       filename,
       exported_at: exportedAt,
-      download_url: downloadUrl.toString(),
       project_id: projectId,
+      backup_version: 6,
+      protected: true,
+      size_bytes: new TextEncoder().encode(payload).length,
+      article_count: tables.articles.length,
+      assignment_count: tables.article_assignments.length,
     });
 });

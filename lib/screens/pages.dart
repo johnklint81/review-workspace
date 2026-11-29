@@ -4,6 +4,7 @@ import '../services/project_service.dart';
 import '../services/screening_statistics_service.dart';
 import 'csv_import_page.dart';
 import '../services/conflict_service.dart';
+import 'conflict_discussion_page.dart';
 import '../services/article_service.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -238,6 +239,8 @@ class ArticlesPage extends StatefulWidget {
 class _ArticlesPageState extends State<ArticlesPage> {
   late Future<List<ReviewArticle>> _future;
   String query = '';
+  int pageSize = 20; // Zero means all matching articles.
+  int pageIndex = 0;
 
   @override
   void initState() {
@@ -258,6 +261,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
   void _refresh() {
     setState(() {
       _future = _loadArticles();
+      pageIndex = 0;
     });
   }
 
@@ -276,7 +280,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
       }
     }
 
-    return 'Pending';
+    return 'Pending or hidden';
   }
 
   @override
@@ -342,6 +346,36 @@ class _ArticlesPageState extends State<ArticlesPage> {
                         false);
               }).toList();
 
+        final pageCount = pageSize == 0 || filtered.isEmpty
+            ? 1
+            : (filtered.length / pageSize).ceil();
+        final activePage = pageIndex.clamp(0, pageCount - 1).toInt();
+        final start = pageSize == 0 ? 0 : activePage * pageSize;
+        final visible = pageSize == 0
+            ? filtered
+            : filtered.skip(start).take(pageSize).toList();
+        final navigation = Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: activePage == 0
+                  ? null
+                  : () => setState(() => pageIndex = activePage - 1),
+              icon: const Icon(Icons.chevron_left),
+              label: const Text('Previous'),
+            ),
+            Text('Page ${activePage + 1} of $pageCount'),
+            OutlinedButton.icon(
+              onPressed: activePage + 1 >= pageCount
+                  ? null
+                  : () => setState(() => pageIndex = activePage + 1),
+              icon: const Icon(Icons.chevron_right),
+              label: const Text('Next'),
+            ),
+          ],
+        );
         return PageFrame(
           title: 'Articles',
           description:
@@ -357,7 +391,10 @@ class _ArticlesPageState extends State<ArticlesPage> {
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (value) {
-                      setState(() => query = value);
+                      setState(() {
+                        query = value;
+                        pageIndex = 0;
+                      });
                     },
                   ),
                 ),
@@ -372,6 +409,35 @@ class _ArticlesPageState extends State<ArticlesPage> {
 
             const SizedBox(height: 16),
 
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Articles per page:'),
+                DropdownButton<int>(
+                  value: pageSize,
+                  items: const [
+                    DropdownMenuItem(value: 10, child: Text('10')),
+                    DropdownMenuItem(value: 20, child: Text('20')),
+                    DropdownMenuItem(value: 50, child: Text('50')),
+                    DropdownMenuItem(value: 0, child: Text('All')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      pageSize = value;
+                      pageIndex = 0;
+                    });
+                  },
+                ),
+                Text(
+                  'Showing ${visible.isEmpty ? 0 : start + 1}–${start + visible.length} of ${filtered.length} articles',
+                ),
+              ],
+            ),
+            if (pageCount > 1) navigation,
+            const SizedBox(height: 12),
             if (allArticles.isEmpty)
               const Card(
                 child: Padding(
@@ -398,7 +464,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
               Card(
                 child: Column(
                   children: [
-                    for (final article in filtered)
+                    for (final article in visible)
                       ListTile(
                         leading: Icon(
                           article.hasConflict
@@ -471,6 +537,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
                   ],
                 ),
               ),
+            if (pageCount > 1) ...[const SizedBox(height: 12), navigation],
           ],
         );
       },
@@ -487,6 +554,7 @@ class ConflictsPage extends StatefulWidget {
 
 class _ConflictsPageState extends State<ConflictsPage> {
   late Future<ConflictStatistics> _future;
+  bool showResolved = false;
 
   @override
   void initState() {
@@ -561,6 +629,9 @@ class _ConflictsPageState extends State<ConflictsPage> {
         }
 
         final statistics = snapshot.data!;
+        final visible = statistics.conflicts
+            .where((c) => c.isResolved == showResolved)
+            .toList();
 
         return PageFrame(
           title: 'Conflicts',
@@ -603,7 +674,23 @@ class _ConflictsPageState extends State<ConflictsPage> {
 
             const SizedBox(height: 16),
 
-            if (statistics.conflicts.isEmpty)
+            Wrap(
+              spacing: 12,
+              children: [
+                ChoiceChip(
+                  label: const Text('Unresolved'),
+                  selected: !showResolved,
+                  onSelected: (_) => setState(() => showResolved = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Resolved'),
+                  selected: showResolved,
+                  onSelected: (_) => setState(() => showResolved = true),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (visible.isEmpty)
               const Card(
                 child: Padding(
                   padding: EdgeInsets.all(24),
@@ -611,13 +698,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
                     children: [
                       Icon(Icons.check_circle_outline),
                       SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'No disagreements found. '
-                          'Once two assigned reviewers submit different '
-                          'decisions for an article, it will appear here.',
-                        ),
-                      ),
+                      Expanded(child: Text('No conflicts in this view.')),
                     ],
                   ),
                 ),
@@ -626,7 +707,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
               Card(
                 child: Column(
                   children: [
-                    for (final conflict in statistics.conflicts)
+                    for (final conflict in visible)
                       ListTile(
                         leading: Icon(
                           conflict.isResolved
@@ -634,6 +715,19 @@ class _ConflictsPageState extends State<ConflictsPage> {
                               : Icons.sync_problem_outlined,
                         ),
                         title: Text(conflict.title),
+                        onTap: () async {
+                          final projects = await ProjectService().getProjects();
+                          if (!context.mounted || projects.length != 1) return;
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ConflictDiscussionPage(
+                                projectId: projects.single['id'].toString(),
+                                conflict: conflict,
+                              ),
+                            ),
+                          );
+                          if (mounted) _refresh();
+                        },
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

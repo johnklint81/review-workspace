@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../screens/pages.dart';
+import '../screens/screening_page.dart';
 import 'auth_gate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../screens/admin_page.dart';
@@ -42,6 +43,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     'Conflicts',
     'Statistics',
     'Model characterization',
+    'Screening',
   ];
 
   static const baseIcons = [
@@ -51,6 +53,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     Icons.forum_outlined,
     Icons.bar_chart_outlined,
     Icons.science_outlined,
+    Icons.fact_check_outlined,
   ];
 
   List<String> get titles => [...baseTitles, if (isAdmin) 'Administration'];
@@ -67,7 +70,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     3 => const ConflictsPage(),
     4 => const StatisticsPage(),
     5 => const ModelCharacterizationPage(),
-    6 when isAdmin => const AdminPage(),
+    6 => const ScreeningPage(),
+    7 when isAdmin => const AdminPage(),
     _ => const DashboardPage(),
   };
 
