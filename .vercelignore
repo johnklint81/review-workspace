@@ -1,0 +1,37 @@
+# Flutter development files
+.dart_tool/
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Exclude build artifacts except the compiled website
+build/*
+!build/web/
+
+# Dependencies
+node_modules/
+
+# Backend
+supabase/
+
+# Development and testing
+.git/
+.idea/
+.vscode/
+tests/
+test/
+docs/
+scripts/
+android/
+ios/
+linux/
+macos/
+windows/
+
+# Local configuration and sensitive files
+.env*
+.vercel/
+*.log
+*.swp
+*.csv
