@@ -70,11 +70,12 @@ class _AdminPageState extends State<AdminPage> {
             'Project reset completed. Protected backup: $filename. Refresh other open review pages.';
         assignmentRevision++;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(
-        () => resetMessage =
-            'Reset could not be confirmed. Refresh and check project data before retrying.',
+        () => resetMessage = e is ResetRequestException
+            ? e.message
+            : 'Reset could not be confirmed. Refresh and check project data before retrying.',
       );
     } finally {
       if (mounted) setState(() => resetting = false);

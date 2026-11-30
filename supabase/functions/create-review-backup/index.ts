@@ -80,23 +80,34 @@ Deno.serve(async (req) => {
   }
 
   if (!membership || membership.role !== 'admin') {
-    return json({ error: 'Project administrator access required' }, 403);
+    return json({ error: 'Project administrator access required', code: 'access_denied' }, 403);
   }
 
   if (body.action === 'reset') {
-    if (body.confirmation !== 'RESET PROJECT') return json({error: 'Confirmation required'}, 400);
+    if (body.confirmation !== 'RESET PROJECT') return json({error: 'Confirmation required', code: 'confirmation_required'}, 400);
     const args = {p_project_id: projectId, p_actor: user.id};
     const prepared = await admin.rpc('prepare_project_reset', args);
-    if (prepared.error) return json({error: 'Reset unavailable or not authorized'}, 403);
+    if (prepared.error) return json({error: 'Reset unavailable or not authorized', code: 'reset_unavailable'}, 403);
     const snapshot = prepared.data;
     const exportedAt = new Date().toISOString();
     const filename = `pre-reset-${crypto.randomUUID()}.json`;
     const path = `${projectId}/${filename}`;
     const payload = JSON.stringify({backup_version: 6, application: 'Review Workspace', project: snapshot.tables.projects[0], exported_at: exportedAt, exported_by: user.id, tables: snapshot.tables}, null, 2);
     const uploaded = await admin.storage.from('review-backups').upload(path, new Blob([payload], {type: 'application/json'}), {contentType: 'application/json', upsert: false});
-    if (uploaded.error) return json({error: 'Backup failed; reset cancelled'}, 500);
+    if (uploaded.error) return json({error: 'Backup failed; reset cancelled', code: 'backup_failed'}, 500);
     const result = await admin.rpc('finish_project_reset', {...args, p_fingerprint: snapshot.fingerprint, p_backup_path: path});
-    if (result.error) return json({error: 'Reset not completed. Backup retained. Refresh before retrying.'}, 409);
+    if (result.error) {
+      if (result.error.code === 'P0001' && result.error.message === 'Review data changed; retry reset') {
+        return json({error: 'Review data changed; reset cancelled', code: 'snapshot_changed'}, 409);
+      }
+      if (result.error.code === 'P0001' && result.error.message === 'Reset not authorized') {
+        return json({error: 'Reset unavailable or not authorized', code: 'reset_unavailable'}, 403);
+      }
+      if (result.error.code === '55P03') {
+        return json({error: 'Review data busy; reset cancelled', code: 'reset_busy'}, 409);
+      }
+      return json({error: 'Reset outcome unconfirmed. Refresh before retrying.', code: 'reset_unconfirmed'}, 409);
+    }
     return json({filename, deleted_counts: result.data});
   }
   if (body.action !== undefined && body.action !== 'backup') return json({error: 'Invalid action'}, 400);

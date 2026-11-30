@@ -26,16 +26,25 @@ class AdminService {
   }
 
   Future<String> resetProject(String projectId, String confirmation) async {
-    final response = await _client.functions.invoke(
-      'create-review-backup',
-      body: {
-        'project_id': projectId,
-        'action': 'reset',
-        'confirmation': confirmation,
-      },
-    );
-    if (response.status != 200) throw BackupRequestException(response.status);
-    return (response.data as Map)['filename'] as String;
+    try {
+      final response = await _client.functions.invoke(
+        'create-review-backup',
+        body: {
+          'project_id': projectId,
+          'action': 'reset',
+          'confirmation': confirmation,
+        },
+      );
+      if (response.status != 200) {
+        throw ResetRequestException.fromResponse(
+          response.status,
+          response.data,
+        );
+      }
+      return (response.data as Map)['filename'] as String;
+    } on FunctionException catch (e) {
+      throw ResetRequestException.fromResponse(e.status, e.details);
+    }
   }
 
   Future<BackupDownload> createReviewBackup(String projectId) async {
@@ -78,4 +87,31 @@ class BackupRequestException implements Exception {
   final int status;
 
   const BackupRequestException(this.status);
+}
+
+class ResetRequestException implements Exception {
+  final String message;
+  const ResetRequestException(this.message);
+
+  factory ResetRequestException.fromResponse(int status, Object? details) {
+    final code = details is Map ? details['code'] : null;
+    final message = switch ((status, code)) {
+      (500, 'backup_failed') =>
+        'Reset cancelled. The protected backup could not be created. No review data was deleted by this request.',
+      (409, 'snapshot_changed') =>
+        'Reset cancelled because review data changed. Backup retained. Refresh before retrying.',
+      (409, 'reset_busy') =>
+        'Reset cancelled because review data is busy. Backup retained. Refresh before retrying.',
+      (403, 'reset_unavailable') =>
+        'Reset unavailable. Check test mode and administrator permissions.',
+      (403, 'access_denied') => 'Project administrator access required.',
+      (400, 'confirmation_required') =>
+        'The reset confirmation phrase is required.',
+      (401, _) =>
+        'Authentication required. Sign in again and check project data.',
+      _ =>
+        'Reset could not be confirmed. Refresh and check project data before retrying.',
+    };
+    return ResetRequestException(message);
+  }
 }

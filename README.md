@@ -113,6 +113,10 @@ A restrictive Storage policy denies access to backup objects for `anon` and `aut
 
 Application backups exclude Supabase Auth accounts and credentials, unrelated projects, platform tables and unrelated Storage objects. They are not full disaster-recovery backups. Database exports and Storage object backups must be managed separately.
 
+## Project reset (local implementation, pending production deployment)
+
+The administrator can reset review data only when the database operator enables test mode in `private.project_reset_settings`. Reset is disabled by default. The confirmation phrase is `RESET PROJECT`. A protected snapshot must be uploaded before deletion; the database rechecks authorization and the snapshot fingerprint under table locks. The reset deletes articles and associated review data, preserving accounts, project membership, protected backups and reset audit records (`private.project_reset_audit`). The locks temporarily block writes across projects. Disable test mode before importing real review data. This setting governs the reset endpoint, not all other deletion permissions.
+
 ## Current functionality
 
 ### Implemented
@@ -133,7 +137,7 @@ Application backups exclude Supabase Auth accounts and credentials, unrelated pr
 ### Remaining work
 
 - Final production smoke tests and physical smartphone verification
-- Direct Storage API authorization and concurrent-operation testing
+- Production verification of the locally tested reset and protected Storage access
 - Full Auth and Storage disaster-recovery rehearsal
 - Import of the actual literature dataset and production reviewer assignments
 - Further automated testing and deployment automation
@@ -167,6 +171,8 @@ npx supabase functions serve create-review-backup
 ```
 
 ### Running Flutter locally
+
+Run `fish scripts/run_local.fish` from the repository after starting local Supabase. It retrieves the local publishable key without persisting it. The manual alternative follows.
 
 Use the local Supabase URL and the local publishable key reported by `supabase status`. In fish:
 
@@ -218,10 +224,12 @@ npx supabase functions list --remote=YOUR_PROJECT_REF
 
 ### Flutter production build
 
+After setting the production variables below, use `fish scripts/build_production.fish`. It checks the exact hosted URL, requires a publishable key, probes the hosted Auth endpoint and builds without deploying.
+
 In fish, configure the production URL and publishable key:
 
 ```fish
-set -gx SUPABASE_URL 'https://YOUR_PROJECT.supabase.co'
+set -gx SUPABASE_URL 'https://tzxaoqdqvjqfytuhikfx.supabase.co'
 set -gx SUPABASE_PUBLISHABLE_KEY 'YOUR_PRODUCTION_PUBLISHABLE_KEY'
 
 flutter build web --release \
@@ -283,6 +291,21 @@ Local CLI state, build artifacts and environment files should remain excluded fr
 | Full disaster recovery, direct Storage API and concurrency tests | Outstanding |
 
 The restoration rehearsal used placeholder authentication users and reconstructed Storage schema definitions. It does not establish full Supabase disaster recovery. The production database contained no articles or screening decisions at the time of the rehearsal.
+
+### Local reset verification (30 November 2026)
+
+Migration `20261124001600` applied locally; production deployment pending. Flutter analysis and two tests passed. Reset SQL, HTTP authorization, Storage upload failure and concurrent transaction tests passed. The pre-reset backup was downloaded and a transactional restoration rehearsal matched 216 rows after identifier remapping. The rehearsal rolls back and is not a permanent recovery tool. Nonempty conflict resolution history, conflict proposals and model characterizations have not been covered by the restoration rehearsal. Full platform disaster recovery remains outstanding.
+
+Local test commands (Python requires `requests` and `psycopg[binary]`):
+
+```fish
+psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f tests/test_project_reset.sql
+python3 tests/test_reset_api.py
+python3 tests/test_reset_concurrency.py
+python3 scripts/restore_review_backup.py /path/to/local-backup.json
+```
+
+The API test requires local environment variables and prompts for local account passwords. The concurrency test uses temporary committed fixtures and prompts for a local service-role JWT. Never use production credentials for these tests.
 
 ## Data policy
 
