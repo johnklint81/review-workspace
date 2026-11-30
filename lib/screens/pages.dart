@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import '../widgets/summary_widgets.dart';
 import '../services/project_service.dart';
 import '../services/screening_statistics_service.dart';
-import 'csv_import_page.dart';
 import '../services/conflict_service.dart';
 import 'conflict_discussion_page.dart';
 import '../services/article_service.dart';
@@ -223,10 +222,6 @@ class _DashboardData {
     required this.members,
     required this.statistics,
   });
-}
-
-class ImportPage extends CsvImportPage {
-  const ImportPage({super.key});
 }
 
 class ArticlesPage extends StatefulWidget {

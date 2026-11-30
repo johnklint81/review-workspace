@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/admin_service.dart';
 import 'assignment_panel.dart';
+import 'csv_import_page.dart';
 import '../services/project_service.dart';
 import '../widgets/summary_widgets.dart';
 
@@ -18,6 +19,15 @@ class _AdminPageState extends State<AdminPage> {
   bool resetting = false;
   int assignmentRevision = 0;
   String? resetMessage;
+
+  Future<void> _openImport() async {
+    if (role != 'admin' || resetting || creatingBackup) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const CsvImportPage()));
+    if (!mounted) return;
+    setState(() => assignmentRevision++);
+  }
 
   Future<void> _resetProject() async {
     final id = projectId;
@@ -238,6 +248,31 @@ class _AdminPageState extends State<AdminPage> {
                 SizedBox(height: 8),
                 Text(
                   'Your administrator privileges apply only to this review project. They do not grant global Supabase or PostgreSQL superuser access.',
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Import articles',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Upload a prepared bibliographic CSV, preview records and map columns before importing.',
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: resetting || creatingBackup ? null : _openImport,
+                  icon: const Icon(Icons.upload_file_outlined),
+                  label: const Text('Import articles'),
                 ),
               ],
             ),

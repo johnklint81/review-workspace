@@ -38,7 +38,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   static const baseTitles = [
     'Dashboard',
-    'Import',
     'Articles',
     'Conflicts',
     'Statistics',
@@ -48,7 +47,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   static const baseIcons = [
     Icons.dashboard_outlined,
-    Icons.upload_file_outlined,
     Icons.article_outlined,
     Icons.forum_outlined,
     Icons.bar_chart_outlined,
@@ -65,13 +63,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Widget get page => switch (selected) {
     0 => const DashboardPage(),
-    1 => const ImportPage(),
-    2 => const ArticlesPage(),
-    3 => const ConflictsPage(),
-    4 => const StatisticsPage(),
-    5 => const ModelCharacterizationPage(),
-    6 => const ScreeningPage(),
-    7 when isAdmin => const AdminPage(),
+    1 => const ArticlesPage(),
+    2 => const ConflictsPage(),
+    3 => const StatisticsPage(),
+    4 => const ModelCharacterizationPage(),
+    5 => const ScreeningPage(),
+    6 when isAdmin => const AdminPage(),
     _ => const DashboardPage(),
   };
 

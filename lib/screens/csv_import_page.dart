@@ -356,37 +356,51 @@ class _CsvImportPageState extends State<CsvImportPage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
-    future: _access,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const PageFrame(
-          title: 'Import articles',
-          description: 'Checking project permissions...',
-          children: [Center(child: CircularProgressIndicator())],
-        );
-      }
-      if (snapshot.hasError || snapshot.data == null) {
-        return PageFrame(
-          title: 'Import articles',
-          description: 'Import access restricted',
-          children: [
-            Text(
-              snapshot.hasError
-                  ? 'Unable to verify import permissions: ${snapshot.error}'
-                  : 'Only project administrators can import articles. Exactly one accessible project is required.',
-            ),
-            OutlinedButton(
-              onPressed: () => setState(() {
-                _access = ProjectService().getImportProject();
-              }),
-              child: const Text('Retry'),
-            ),
-          ],
-        );
-      }
-      return _buildImportPage(context);
-    },
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_importing,
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('Administration / Import'),
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          tooltip: 'Back to Administration',
+          onPressed: _importing ? null : () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+      body: FutureBuilder<Map<String, dynamic>?>(
+        future: _access,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const PageFrame(
+              title: 'Import articles',
+              description: 'Checking project permissions...',
+              children: [Center(child: CircularProgressIndicator())],
+            );
+          }
+          if (snapshot.hasError || snapshot.data == null) {
+            return PageFrame(
+              title: 'Import articles',
+              description: 'Import access restricted',
+              children: [
+                Text(
+                  snapshot.hasError
+                      ? 'Unable to verify import permissions: ${snapshot.error}'
+                      : 'Only project administrators can import articles. Exactly one accessible project is required.',
+                ),
+                OutlinedButton(
+                  onPressed: () => setState(() {
+                    _access = ProjectService().getImportProject();
+                  }),
+                  child: const Text('Retry'),
+                ),
+              ],
+            );
+          }
+          return _buildImportPage(context);
+        },
+      ),
+    ),
   );
 
   Widget _buildImportPage(BuildContext context) => PageFrame(
