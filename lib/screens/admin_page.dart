@@ -14,6 +14,73 @@ class AdminPage extends StatefulWidget {
 
 class _AdminPageState extends State<AdminPage> {
   bool loading = true;
+  bool resetEnabled = false;
+  bool resetting = false;
+  int assignmentRevision = 0;
+  String? resetMessage;
+
+  Future<void> _resetProject() async {
+    final id = projectId;
+    if (id == null || !resetEnabled || resetting || creatingBackup) return;
+    String confirmation = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('Reset project data?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'All articles and review history will be deleted. Accounts and membership are retained. A protected backup is required first. Type RESET PROJECT to confirm.',
+                ),
+                TextField(
+                  onChanged: (value) => update(() => confirmation = value),
+                  decoration: const InputDecoration(labelText: 'RESET PROJECT'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: confirmation == 'RESET PROJECT'
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('Reset project'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() {
+      resetting = true;
+      resetMessage = null;
+    });
+    try {
+      final filename = await AdminService().resetProject(id, confirmation);
+      if (!mounted) return;
+      setState(() {
+        resetMessage =
+            'Project reset completed. Protected backup: $filename. Refresh other open review pages.';
+        assignmentRevision++;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => resetMessage =
+            'Reset could not be confirmed. Refresh and check project data before retrying.',
+      );
+    } finally {
+      if (mounted) setState(() => resetting = false);
+    }
+  }
+
   bool creatingBackup = false;
   String? projectId;
   String? role;
@@ -38,8 +105,17 @@ class _AdminPageState extends State<AdminPage> {
       final id = projects.first['id'].toString();
       final currentRole = await AdminService().getMyProjectRole(id);
 
+      bool enabled = false;
+      if (currentRole == 'admin') {
+        try {
+          enabled = await AdminService().resetEnabled(id);
+        } catch (_) {
+          enabled = false;
+        }
+      }
       if (!mounted) return;
       setState(() {
+        resetEnabled = enabled;
         projectId = id;
         role = currentRole;
         loading = false;
@@ -167,7 +243,10 @@ class _AdminPageState extends State<AdminPage> {
           ),
         ),
         const SizedBox(height: 16),
-        AssignmentPanel(projectId: projectId!),
+        AssignmentPanel(
+          key: ValueKey(assignmentRevision),
+          projectId: projectId!,
+        ),
         const SizedBox(height: 16),
         Card(
           child: Padding(
@@ -185,7 +264,7 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: creatingBackup ? null : _createBackup,
+                  onPressed: creatingBackup || resetting ? null : _createBackup,
                   icon: creatingBackup
                       ? const SizedBox(
                           width: 18,
@@ -227,6 +306,49 @@ class _AdminPageState extends State<AdminPage> {
                       ],
                     ),
                   ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Project data reset',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Delete all articles and associated review data. Accounts, project membership and protected backups are retained.',
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  resetEnabled
+                      ? 'Test mode enabled. A protected backup is required before reset.'
+                      : 'Reset disabled. Contact the database operator to enable test mode.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  ),
+                  onPressed: !resetEnabled || resetting || creatingBackup
+                      ? null
+                      : _resetProject,
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(
+                    resetting ? 'Resetting...' : 'Reset project data',
+                  ),
+                ),
+                if (resetMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(resetMessage!),
                 ],
               ],
             ),

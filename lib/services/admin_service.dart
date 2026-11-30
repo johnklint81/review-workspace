@@ -17,6 +17,27 @@ class AdminService {
     return row?['role'] as String?;
   }
 
+  Future<bool> resetEnabled(String projectId) async {
+    return await _client.rpc(
+          'project_reset_enabled',
+          params: {'p_project_id': projectId},
+        ) ==
+        true;
+  }
+
+  Future<String> resetProject(String projectId, String confirmation) async {
+    final response = await _client.functions.invoke(
+      'create-review-backup',
+      body: {
+        'project_id': projectId,
+        'action': 'reset',
+        'confirmation': confirmation,
+      },
+    );
+    if (response.status != 200) throw BackupRequestException(response.status);
+    return (response.data as Map)['filename'] as String;
+  }
+
   Future<BackupDownload> createReviewBackup(String projectId) async {
     try {
       final response = await _client.functions.invoke(
