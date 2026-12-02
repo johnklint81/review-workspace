@@ -48,7 +48,7 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
     try {
       final stats = await service.getStatistics(widget.projectId);
       final matches = stats.conflicts.where(
-            (c) => c.articleId == widget.conflict.articleId,
+        (c) => c.articleId == widget.conflict.articleId,
       );
       final item = matches.isEmpty ? null : matches.first;
       final data = await service.article(
@@ -61,7 +61,7 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
       );
       final requests = await service.requests(widget.projectId);
       final matching = requests.where(
-            (r) => r['article_id'] == widget.conflict.articleId,
+        (r) => r['article_id'] == widget.conflict.articleId,
       );
       final rs = await service.resolutions(
         widget.projectId,
@@ -110,8 +110,8 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
     } catch (e) {
       if (mounted) {
         setState(
-              () => error =
-          'Message not sent. Refresh to check conflict status before retrying.',
+          () => error =
+              'Message not sent. Refresh to check conflict status before retrying.',
         );
       }
     } finally {
@@ -122,7 +122,9 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
   Future<void> act(String action, {String? vote}) async {
     if (busy) return;
     if (action == 'arbitrate' && rationale.text.trim().isEmpty) {
-      setState(() => error = 'Enter an arbitration rationale before submitting.');
+      setState(
+        () => error = 'Enter an arbitration rationale before submitting.',
+      );
       return;
     }
     if (action == 'request' || action == 'agree' || action == 'arbitrate') {
@@ -172,9 +174,11 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
       if (mounted) await load();
     } catch (e) {
       if (mounted) {
-        setState(() => error = action == 'arbitrate'
-            ? 'Could not submit arbitration. Refresh to check whether the request is still active and assigned to you.'
-            : 'Could not update the conflict. Refresh to check its current status before retrying.');
+        setState(
+          () => error = action == 'arbitrate'
+              ? 'Could not submit arbitration. Refresh to check whether the request is still active and assigned to you.'
+              : 'Could not update the conflict. Refresh to check its current status before retrying.',
+        );
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -196,19 +200,21 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
     child: Text(
       action == 'agree'
           ? (vote == 'include'
-          ? 'Change decision to Include'
-          : 'Change decision to Exclude')
+                ? 'Change decision to Include'
+                : 'Change decision to Exclude')
           : (vote == 'include' ? 'Include' : 'Do not include'),
     ),
   );
 
-  Color resolutionColor(BuildContext context) => switch (resolution?['final_vote']) {
-    'include' => const Color(0xFF166534),
-    'exclude' => const Color(0xFFB91C1C),
-    _ => Theme.of(context).colorScheme.onSurface,
-  };
+  Color resolutionColor(BuildContext context) =>
+      switch (resolution?['final_vote']) {
+        'include' => const Color(0xFF166534),
+        'exclude' => const Color(0xFFB91C1C),
+        _ => Theme.of(context).colorScheme.onSurface,
+      };
 
   String author(dynamic id) {
+    if (id == service.userId) return 'You';
     for (final d in widget.conflict.decisions) {
       if (d.reviewerId == id) return d.displayName;
     }
@@ -277,7 +283,7 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                       if (current == null && !busy)
                         const Text('No active conflict found.'),
                       for (final d
-                      in current?.decisions ?? <ConflictReviewerDecision>[])
+                          in current?.decisions ?? <ConflictReviewerDecision>[])
                         Align(
                           alignment: Alignment.centerLeft,
                           child: Padding(
@@ -309,28 +315,43 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       if (resolution != null) ...[
-                        Text('Resolved by ${resolution!['method']}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          'Resolved by ${resolution!['method']}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         const SizedBox(height: 8),
                         Align(
                           alignment: Alignment.centerLeft,
                           child: Chip(
                             label: Text(
-                              'Final decision: ${resolution!['final_vote'] == 'include' ? 'Include' : resolution!['final_vote'] == 'exclude' ? 'Exclude' : resolution!['final_vote']}',
+                              'Final decision: ${resolution!['final_vote'] == 'include'
+                                  ? 'Include'
+                                  : resolution!['final_vote'] == 'exclude'
+                                  ? 'Exclude'
+                                  : resolution!['final_vote']}',
                               style: TextStyle(color: resolutionColor(context)),
                             ),
-                            side: BorderSide(color: resolutionColor(context), width: 1.5),
+                            side: BorderSide(
+                              color: resolutionColor(context),
+                              width: 1.5,
+                            ),
                           ),
                         ),
                         if (resolution!['method'] == 'arbitration' &&
                             (participant || arbitrator) &&
-                            (resolution!['rationale']?.toString().trim().isNotEmpty ?? false)) ...[
+                            (resolution!['rationale']
+                                    ?.toString()
+                                    .trim()
+                                    .isNotEmpty ??
+                                false)) ...[
                           const SizedBox(height: 12),
-                          const Text('Arbitration rationale', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const Text(
+                            'Arbitration rationale',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
                           SelectableText(resolution!['rationale'].toString()),
                         ],
-                      ]
-                      else if (current != null && request != null) ...[
+                      ] else if (current != null && request != null) ...[
                         const Text('Awaiting arbitration'),
                         if (participant) ...[
                           const SizedBox(height: 12),
@@ -357,7 +378,8 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                             maxLength: 10000,
                             decoration: const InputDecoration(
                               labelText: 'Arbitration rationale (required)',
-                              hintText: 'Explain the reason for your final decision',
+                              hintText:
+                                  'Explain the reason for your final decision',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -425,8 +447,8 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                                   ),
                                   Text(
                                     DateTime.tryParse(
-                                      m['created_at'].toString(),
-                                    )?.toLocal().toString() ??
+                                          m['created_at'].toString(),
+                                        )?.toLocal().toString() ??
                                         '',
                                     style: Theme.of(
                                       context,

@@ -19,6 +19,27 @@ class ConflictItem {
   final List<ConflictReviewerDecision> decisions;
   final String? resolutionMethod;
   final int discussionMessageCount;
+  final bool hasParticipated;
+  final String? lastMessageAuthorId;
+  final String? arbitratorId;
+
+  bool isParticipant(String? userId) =>
+      userId != null && decisions.any((d) => d.reviewerId == userId);
+
+  bool isInvolved(String? userId) =>
+      userId != null && (isParticipant(userId) || arbitratorId == userId);
+
+  String activityStatus(String? userId) {
+    if (isResolved) return 'Resolved by $resolutionMethod';
+    if (userId == null) return 'Discussion status unavailable';
+    if (arbitratorId == userId) return 'Arbitration assigned to you';
+    if (!isParticipant(userId)) return 'Not assigned to you';
+    if (arbitratorId != null) return 'Awaiting arbitration';
+    if (lastMessageAuthorId == null) return 'No discussion started';
+    return lastMessageAuthorId == userId
+        ? 'Awaiting response'
+        : 'Response needed';
+  }
 
   const ConflictItem({
     required this.articleId,
@@ -27,6 +48,9 @@ class ConflictItem {
     required this.decisions,
     required this.resolutionMethod,
     required this.discussionMessageCount,
+    this.hasParticipated = false,
+    this.lastMessageAuthorId,
+    this.arbitratorId,
   });
 
   bool get isResolved => resolutionMethod != null;
@@ -154,6 +178,7 @@ class ConflictService {
   }
 
   Future<ConflictStatistics> getStatistics(String projectId) async {
+    final viewerId = userId;
     final results = await Future.wait([
       _all('articles', 'id, title, doi', projectId, ['id']),
       _all('article_assignments', 'article_id, reviewer_id', projectId, [
@@ -165,11 +190,18 @@ class ConflictService {
         'reviewer_id',
       ]),
       _all('project_members', 'user_id, display_name', projectId, ['user_id']),
-      _all('conflict_messages', 'article_id', projectId, ['id']),
+      _all(
+        'conflict_messages',
+        'article_id, author_id, created_at, id',
+        projectId,
+        ['created_at', 'id'],
+      ),
       _all('conflict_resolutions', 'article_id, method', projectId, [
         'article_id',
       ]),
+      requests(projectId),
     ]);
+    if (userId != viewerId) throw StateError('Session changed; refresh.');
 
     final articles = List<Map<String, dynamic>>.from(results[0] as List);
     final assignments = List<Map<String, dynamic>>.from(results[1] as List);
@@ -218,10 +250,18 @@ class ConflictService {
     }
 
     final messageCounts = <String, int>{};
+    final lastAuthors = <String, String>{};
+    final participated = <String>{};
+    final arbitrators = <String, String>{
+      for (final request in results[6])
+        request['article_id'].toString(): request['arbitrator_id'].toString(),
+    };
 
     for (final message in messages) {
       final articleId = message['article_id'].toString();
       messageCounts[articleId] = (messageCounts[articleId] ?? 0) + 1;
+      lastAuthors[articleId] = message['author_id'].toString();
+      if (message['author_id'] == viewerId) participated.add(articleId);
     }
 
     final resolutionByArticle = <String, String>{};
@@ -276,6 +316,9 @@ class ConflictService {
           decisions: reviewerDecisions,
           resolutionMethod: resolutionByArticle[articleId],
           discussionMessageCount: messageCounts[articleId] ?? 0,
+          hasParticipated: participated.contains(articleId),
+          lastMessageAuthorId: lastAuthors[articleId],
+          arbitratorId: arbitrators[articleId],
         ),
       );
     }

@@ -550,6 +550,8 @@ class ConflictsPage extends StatefulWidget {
 class _ConflictsPageState extends State<ConflictsPage> {
   late Future<ConflictStatistics> _future;
   bool showResolved = false;
+  bool myConflictsOnly = true;
+  String activityFilter = 'All unresolved';
 
   @override
   void initState() {
@@ -624,9 +626,24 @@ class _ConflictsPageState extends State<ConflictsPage> {
         }
 
         final statistics = snapshot.data!;
-        final visible = statistics.conflicts
-            .where((c) => c.isResolved == showResolved)
-            .toList();
+        final viewerId = ConflictService().userId;
+        final visible = statistics.conflicts.where((c) {
+          if (c.isResolved != showResolved) return false;
+          if (myConflictsOnly && !c.isInvolved(viewerId)) return false;
+          if (showResolved || activityFilter == 'All unresolved') return true;
+          final status = c.activityStatus(viewerId);
+          return switch (activityFilter) {
+            'Needs my attention' =>
+              status == 'Response needed' ||
+                  status == 'No discussion started' ||
+                  status == 'Arbitration assigned to you',
+            'Awaiting response' => status == 'Awaiting response',
+            'Awaiting arbitration' =>
+              status == 'Awaiting arbitration' ||
+                  status == 'Arbitration assigned to you',
+            _ => true,
+          };
+        }).toList();
 
         return PageFrame(
           title: 'Conflicts',
@@ -669,6 +686,31 @@ class _ConflictsPageState extends State<ConflictsPage> {
 
             const SizedBox(height: 16),
 
+            const Text('Project-wide statistics are shown above.'),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('My conflicts'),
+                  selected: myConflictsOnly,
+                  onSelected: (_) => setState(() {
+                    myConflictsOnly = true;
+                    activityFilter = 'All unresolved';
+                  }),
+                ),
+                ChoiceChip(
+                  label: const Text('All project conflicts'),
+                  selected: !myConflictsOnly,
+                  onSelected: (_) => setState(() {
+                    myConflictsOnly = false;
+                    activityFilter = 'All unresolved';
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 12,
               children: [
@@ -685,6 +727,27 @@ class _ConflictsPageState extends State<ConflictsPage> {
               ],
             ),
             const SizedBox(height: 12),
+            if (!showResolved) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final filter in [
+                    'All unresolved',
+                    'Needs my attention',
+                    'Awaiting response',
+                    'Awaiting arbitration',
+                  ])
+                    ChoiceChip(
+                      label: Text(filter),
+                      selected: activityFilter == filter,
+                      onSelected: (_) =>
+                          setState(() => activityFilter = filter),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             if (visible.isEmpty)
               const Card(
                 child: Padding(
@@ -735,6 +798,15 @@ class _ConflictsPageState extends State<ConflictsPage> {
                                 '${decision.displayName}: '
                                 '${decision.vote}',
                               ),
+                            const SizedBox(height: 6),
+                            Text(
+                              conflict.activityStatus(viewerId),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (conflict.hasParticipated)
+                              const Text('You have participated'),
                             if (conflict.discussionMessageCount > 0)
                               Text(
                                 '${conflict.discussionMessageCount} '
@@ -748,7 +820,6 @@ class _ConflictsPageState extends State<ConflictsPage> {
                             conflict.isResolved ? 'Resolved' : 'Discuss',
                           ),
                         ),
-                        isThreeLine: true,
                       ),
                   ],
                 ),
