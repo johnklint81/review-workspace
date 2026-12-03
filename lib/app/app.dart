@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../screens/pages.dart';
+import '../widgets/review_questions_dialog.dart';
 import '../screens/screening_page.dart';
 import 'auth_gate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -128,25 +129,38 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
+          if (wide)
+            TextButton.icon(
+              onPressed: () => showReviewQuestions(context),
+              icon: const Icon(Icons.menu_book_outlined),
+              label: const Text('Review questions'),
+            )
+          else
+            IconButton(
+              tooltip: 'Review questions',
+              onPressed: () => showReviewQuestions(context),
+              icon: const Icon(Icons.menu_book_outlined),
+            ),
           IconButton(
             tooltip: 'Sign out',
             onPressed: () async => Supabase.instance.client.auth.signOut(),
             icon: const Icon(Icons.logout),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
-              child: Chip(
-                label: Text(
-                  checkingAdmin
-                      ? 'Loading...'
-                      : isAdmin
-                      ? 'Administrator'
-                      : 'Reviewer',
+          if (width >= 600)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Center(
+                child: Chip(
+                  label: Text(
+                    checkingAdmin
+                        ? 'Loading...'
+                        : isAdmin
+                        ? 'Administrator'
+                        : 'Reviewer',
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
 
@@ -157,6 +171,17 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 child: ListView(
                   children: [
                     const ListTile(title: Text('Navigation')),
+                    if (width < 600)
+                      ListTile(
+                        leading: const Icon(Icons.person_outline),
+                        title: Text(
+                          checkingAdmin
+                              ? 'Loading...'
+                              : isAdmin
+                              ? 'Administrator'
+                              : 'Reviewer',
+                        ),
+                      ),
                     for (var i = 0; i < titles.length; i++)
                       ListTile(
                         leading: Icon(icons[i]),

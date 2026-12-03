@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/doi_link.dart';
 import '../services/conflict_service.dart';
 
 class ConflictDiscussionPage extends StatefulWidget {
@@ -253,7 +254,7 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                 Expanded(
                   child: ListView(
                     children: [
-                      Text(
+                      SelectableText(
                         article?['title']?.toString() ?? widget.conflict.title,
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
@@ -265,10 +266,10 @@ class _ConflictDiscussionPageState extends State<ConflictDiscussionPage> {
                             article!['publication_year'],
                             article!['volume'],
                             article!['issue'],
-                            article!['doi'],
                             article!['pmid'],
                           ].whereType<Object>().join(' • '),
                         ),
+                        DoiLink(doi: article!['doi']?.toString()),
                         const SizedBox(height: 12),
                         const Text(
                           'Abstract',

@@ -115,7 +115,7 @@ check(
 
 data = backup.json()
 assert data["protected"] is True
-assert data["backup_version"] == 6
+assert data["backup_version"] == 7
 
 path = f"{PROJECT}/{data['filename']}"
 

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/doi_link.dart';
 import '../services/project_service.dart';
 import '../services/model_characterization_service.dart';
 import '../widgets/summary_widgets.dart';
@@ -247,6 +248,13 @@ class _ModelCharacterizationPageState extends State<ModelCharacterizationPage> {
                   },
           ),
         if (articleId != null) ...[
+          for (final a in articles.where(
+            (a) => a['id'].toString() == articleId,
+          )) ...[
+            const SizedBox(height: 12),
+            SelectableText(a['title']?.toString() ?? 'Untitled'),
+            DoiLink(doi: a['doi']?.toString()),
+          ],
           const SizedBox(height: 20),
           chips('Represented components', componentOptions, components),
           field(

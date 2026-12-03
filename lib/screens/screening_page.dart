@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/doi_link.dart';
 import '../services/project_service.dart';
 import '../services/conflict_service.dart';
 import 'conflict_discussion_page.dart';
@@ -16,6 +17,63 @@ class _ScreeningPageState extends State<ScreeningPage> {
   String? projectId, selected, error;
   bool busy = true, history = false;
   String query = '';
+  String queue = 'regular';
+  bool initialized = false;
+  List<Map<String, dynamic>> get regular =>
+      rows.where((r) => r['vote'] == null && r['deferred_at'] == null).toList();
+  List<Map<String, dynamic>> get skipped =>
+      rows.where((r) => r['vote'] == null && r['deferred_at'] != null).toList()
+        ..sort(
+          (a, b) => a['deferred_at'].toString().compareTo(
+            b['deferred_at'].toString(),
+          ),
+        );
+  List<Map<String, dynamic>> get active => queue == 'all'
+      ? rows
+      : queue == 'skipped'
+      ? skipped
+      : regular;
+  void normalize() {
+    if (queue == 'regular' && regular.isEmpty && skipped.isNotEmpty) {
+      queue = 'skipped';
+    }
+    if (!active.any((r) => r['id'] == selected)) selected = null;
+  }
+
+  Future<void> move(Map<String, dynamic> row) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await service.position(projectId!, row['id'].toString());
+      if (mounted) setState(() => selected = row['id'].toString());
+    } catch (e) {
+      if (mounted) setState(() => error = 'Navigation not saved: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> skip(Map<String, dynamic> row) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await service.position(projectId!, row['id'].toString(), defer: true);
+      if (!mounted) return;
+      selected = null;
+      await load();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Skip not confirmed: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -38,7 +96,14 @@ class _ScreeningPageState extends State<ScreeningPage> {
       setState(() {
         projectId = id;
         rows = data;
-        selected = null;
+        if (!initialized) {
+          initialized = true;
+          normalize();
+          for (final r in active) {
+            if (r['resume'] == true) selected = r['id'].toString();
+          }
+        }
+        if (!history) normalize();
       });
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -56,6 +121,14 @@ class _ScreeningPageState extends State<ScreeningPage> {
     try {
       await service.save(projectId!, row['id'].toString(), vote);
       if (!mounted) return;
+      if (!history) {
+        final index = active.indexWhere((r) => r['id'] == row['id']);
+        selected = index >= 0 && index + 1 < active.length
+            ? active[index + 1]['id'].toString()
+            : null;
+      } else {
+        selected = null;
+      }
       await load();
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -122,6 +195,46 @@ class _ScreeningPageState extends State<ScreeningPage> {
     );
   }
 
+  Future<void> jumpToArticle(
+    List<Map<String, dynamic>> pending,
+    int index,
+  ) async {
+    if (busy || pending.isEmpty) return;
+    int? number = index + 1;
+    final target = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('Jump to article'),
+          content: TextFormField(
+            initialValue: '${index + 1}',
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Article number (1–${pending.length})',
+            ),
+            onChanged: (value) => update(() => number = int.tryParse(value)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed:
+                  number != null && number! >= 1 && number! <= pending.length
+                  ? () => Navigator.pop(ctx, number)
+                  : null,
+              child: const Text('Go'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || busy || target == null) return;
+    await move(pending[target - 1]);
+  }
+
   Future<void> openArbitration() async {
     final id = projectId;
     if (id == null) return;
@@ -146,7 +259,7 @@ class _ScreeningPageState extends State<ScreeningPage> {
             ? a['id'].toString().compareTo(b['id'].toString())
             : order;
       });
-    final pending = rows.where((r) => r['vote'] == null).toList();
+    final pending = active;
     final candidates = rows.where((r) => r['id'] == selected).toList();
     final current = candidates.isNotEmpty
         ? candidates.first
@@ -176,11 +289,28 @@ class _ScreeningPageState extends State<ScreeningPage> {
                           ? null
                           : () => setState(() {
                               history = false;
+                              queue = 'regular';
                               selected = null;
+                              normalize();
                               error = null;
                             }),
                       child: const Text('Unscreened'),
                     ),
+                    for (final mode in ['skipped', 'all'])
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                history = false;
+                                queue = mode;
+                                selected = null;
+                              }),
+                        child: Text(
+                          mode == 'all'
+                              ? 'All assigned'
+                              : 'Skipped (${skipped.length})',
+                        ),
+                      ),
                     TextButton(
                       onPressed: busy
                           ? null
@@ -201,6 +331,14 @@ class _ScreeningPageState extends State<ScreeningPage> {
                     ),
                   ],
                 ),
+                if (!history)
+                  Text(
+                    queue == 'skipped'
+                        ? 'Skipped queue'
+                        : queue == 'all'
+                        ? 'All assigned'
+                        : 'Regular queue',
+                  ),
                 if (busy) const LinearProgressIndicator(),
                 if (error != null)
                   Text(
@@ -270,7 +408,7 @@ class _ScreeningPageState extends State<ScreeningPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              SelectableText(
                                 current['title'].toString(),
                                 style: Theme.of(
                                   context,
@@ -282,9 +420,9 @@ class _ScreeningPageState extends State<ScreeningPage> {
                                   current['authors'],
                                   current['journal'],
                                   current['publication_year'],
-                                  current['doi'],
                                 ].where((v) => v != null).join(' • '),
                               ),
+                              DoiLink(doi: current['doi']?.toString()),
                               if (current['vote'] != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 8),
@@ -317,51 +455,121 @@ class _ScreeningPageState extends State<ScreeningPage> {
                           ),
                         ),
                 ),
-                if (current != null)
+                if (current != null) ...[
+                  const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final buttons = [
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF166534),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 52),
-                          ),
-                          onPressed: busy
-                              ? null
-                              : () => save(current, 'include'),
-                          child: const Text('Include'),
+                      final include = FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF166534),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 52),
                         ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFB91C1C),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 52),
-                          ),
-                          onPressed: busy
-                              ? null
-                              : () => save(current, 'exclude'),
-                          child: const Text('Do not include'),
+                        onPressed: busy ? null : () => save(current, 'include'),
+                        child: const Text('Include', maxLines: 1),
+                      );
+                      final exclude = FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFB91C1C),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 52),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                      ];
-                      return constraints.maxWidth < 500
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                buttons[0],
-                                const SizedBox(height: 8),
-                                buttons[1],
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(child: buttons[0]),
+                        onPressed: busy ? null : () => save(current, 'exclude'),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Do not include', maxLines: 1),
+                        ),
+                      );
+                      final canSkip = !history && current['vote'] == null;
+                      final defer = OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 52),
+                        ),
+                        onPressed: busy ? null : () => skip(current),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Skip for now', maxLines: 1),
+                        ),
+                      );
+                      final compact = constraints.maxWidth < 500;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: include),
+                              const SizedBox(width: 12),
+                              if (canSkip && !compact) ...[
+                                Expanded(child: defer),
                                 const SizedBox(width: 12),
-                                Expanded(child: buttons[1]),
                               ],
-                            );
+                              Expanded(child: exclude),
+                            ],
+                          ),
+                          if (canSkip && compact) ...[
+                            const SizedBox(height: 8),
+                            defer,
+                          ],
+                        ],
+                      );
                     },
                   ),
+                  if (!history) ...[
+                    const SizedBox(height: 12),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final index = pending.indexOf(current);
+                        final compact = constraints.maxWidth < 500;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton(
+                                  onPressed: busy || index <= 0
+                                      ? null
+                                      : () => move(pending[index - 1]),
+                                  child: compact
+                                      ? const Icon(
+                                          Icons.chevron_left,
+                                          semanticLabel: 'Previous',
+                                        )
+                                      : const Text('‹ Previous'),
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: busy || index < 0
+                                  ? null
+                                  : () => jumpToArticle(pending, index),
+                              child: Text('${index + 1} / ${pending.length}'),
+                            ),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: OutlinedButton(
+                                  onPressed:
+                                      busy ||
+                                          index < 0 ||
+                                          index + 1 >= pending.length
+                                      ? null
+                                      : () => move(pending[index + 1]),
+                                  child: compact
+                                      ? const Icon(
+                                          Icons.chevron_right,
+                                          semanticLabel: 'Next',
+                                        )
+                                      : const Text('Next ›'),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ],
               ],
             ),
           ),

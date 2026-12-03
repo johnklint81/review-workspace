@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
     const exportedAt = new Date().toISOString();
     const filename = `pre-reset-${crypto.randomUUID()}.json`;
     const path = `${projectId}/${filename}`;
-    const payload = JSON.stringify({backup_version: 6, application: 'Review Workspace', project: snapshot.tables.projects[0], exported_at: exportedAt, exported_by: user.id, tables: snapshot.tables}, null, 2);
+    const payload = JSON.stringify({backup_version: 7, application: 'Review Workspace', project: snapshot.tables.projects[0], exported_at: exportedAt, exported_by: user.id, tables: snapshot.tables}, null, 2);
     const uploaded = await admin.storage.from('review-backups').upload(path, new Blob([payload], {type: 'application/json'}), {contentType: 'application/json', upsert: false});
     if (uploaded.error) return json({error: 'Backup failed; reset cancelled', code: 'backup_failed'}, 500);
     const result = await admin.rpc('finish_project_reset', {...args, p_fingerprint: snapshot.fingerprint, p_backup_path: path});
@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
   if (project.error) return json({error: project.error.message}, 500);
   let tables;
   try {
-    const [members, articles, assignments, decisions, messages, resolutions, characterizations, history, proposals, arbitration, resolutionHistory] = await Promise.all([
+    const [members, articles, assignments, decisions, messages, resolutions, characterizations, history, proposals, arbitration, resolutionHistory, deferrals, positions] = await Promise.all([
       allRows('project_members', ['user_id']),
       allRows('articles', ['id']),
       allRows('article_assignments', ['article_id', 'reviewer_id']),
@@ -140,18 +140,20 @@ Deno.serve(async (req) => {
       allRows('conflict_proposals', ['article_id', 'reviewer_id']),
       allRows('arbitration_requests', ['article_id']),
       allRows('conflict_resolution_history', ['id']),
+      allRows('screening_deferrals', ['article_id','reviewer_id']),
+      allRows('screening_positions', ['reviewer_id']),
     ]);
     tables = {projects: [project.data], project_members: members, articles,
       article_assignments: assignments, screening_decisions: decisions,
       conflict_messages: messages, conflict_resolutions: resolutions,
-      model_characterizations: characterizations, screening_decision_history: history, conflict_proposals: proposals, arbitration_requests: arbitration, conflict_resolution_history: resolutionHistory};
+      model_characterizations: characterizations, screening_decision_history: history, conflict_proposals: proposals, arbitration_requests: arbitration, conflict_resolution_history: resolutionHistory, screening_deferrals: deferrals, screening_positions: positions};
   } catch (error) {
     return json({error: String(error)}, 500);
   }
 
   const exportedAt = new Date().toISOString();
   const backup = {
-    backup_version: 6,
+    backup_version: 7,
     application: 'Review Workspace',
     project: project.data,
     exported_at: exportedAt,
@@ -188,7 +190,7 @@ Deno.serve(async (req) => {
       filename,
       exported_at: exportedAt,
       project_id: projectId,
-      backup_version: 6,
+      backup_version: 7,
       protected: true,
       size_bytes: new TextEncoder().encode(payload).length,
       article_count: tables.articles.length,

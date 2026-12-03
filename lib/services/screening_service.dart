@@ -12,6 +12,21 @@ class ScreeningService {
         .toList();
   }
 
+  Future<void> position(
+    String projectId,
+    String articleId, {
+    bool defer = false,
+  }) async {
+    await _client.rpc(
+      'set_my_screening_position',
+      params: {
+        'p_project_id': projectId,
+        'p_article_id': articleId,
+        'p_defer': defer,
+      },
+    );
+  }
+
   Future<void> save(String projectId, String articleId, String vote) async {
     await _client.rpc(
       'save_my_screening_vote',

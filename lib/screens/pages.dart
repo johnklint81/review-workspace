@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/doi_link.dart';
 import '../widgets/summary_widgets.dart';
 import '../services/project_service.dart';
 import '../services/screening_statistics_service.dart';
@@ -472,23 +473,28 @@ class _ArticlesPageState extends State<ArticlesPage> {
                         onTap: () => showDialog<void>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            title: Text(article.title),
+                            title: SelectableText(article.title),
                             content: SizedBox(
                               width: 720,
                               child: SingleChildScrollView(
-                                child: SelectableText(
-                                  [
-                                    'Authors: ${article.authors ?? "Not available"}',
-                                    'Year: ${article.publicationYear ?? "Not available"}',
-                                    'Journal: ${article.journal ?? "Not available"}',
-                                    'Volume: ${article.volume ?? "-"}; Issue: ${article.issue ?? "-"}',
-                                    'DOI: ${article.doi ?? "-"}',
-                                    'PMID: ${article.pmid ?? "-"}',
-                                    'Sources: ${article.sourceDatabases ?? "-"}',
-                                    '',
-                                    article.abstractText ??
-                                        'No abstract available.',
-                                  ].join('\\n'),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    DoiLink(doi: article.doi),
+                                    SelectableText(
+                                      [
+                                        'Authors: ${article.authors ?? "Not available"}',
+                                        'Year: ${article.publicationYear ?? "Not available"}',
+                                        'Journal: ${article.journal ?? "Not available"}',
+                                        'Volume: ${article.volume ?? "-"}; Issue: ${article.issue ?? "-"}',
+                                        'PMID: ${article.pmid ?? "-"}',
+                                        'Sources: ${article.sourceDatabases ?? "-"}',
+                                        '',
+                                        article.abstractText ??
+                                            'No abstract available.',
+                                      ].join('\\n'),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -508,7 +514,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
                               '${article.decisions.length}/${article.assignments.length} decisions',
                             ),
                             if (article.doi != null && article.doi!.isNotEmpty)
-                              Text('DOI: ${article.doi}'),
+                              DoiLink(doi: article.doi),
                             if (article.authors != null &&
                                 article.authors!.isNotEmpty)
                               Text(article.authors!),
@@ -791,7 +797,7 @@ class _ConflictsPageState extends State<ConflictsPage> {
                           children: [
                             if (conflict.doi != null &&
                                 conflict.doi!.isNotEmpty)
-                              Text('DOI: ${conflict.doi}'),
+                              DoiLink(doi: conflict.doi),
                             const SizedBox(height: 4),
                             for (final decision in conflict.decisions)
                               Text(

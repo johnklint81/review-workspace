@@ -296,7 +296,7 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Creates a protected JSON backup containing the C. elegans review project, members, articles, assignments, screening decisions, conflict messages, and conflict resolutions. Screening decision history is included. Supabase Auth accounts, platform tables, and unrelated projects are excluded. Readable downloads are not available through this application.',
+                  'Creates a protected JSON backup containing the C. elegans review project, members, articles, assignments, screening decisions, conflict messages, and conflict resolutions. Screening decision history, skipped articles and screening positions are included. Supabase Auth accounts, platform tables, and unrelated projects are excluded. Readable downloads are not available through this application.',
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
